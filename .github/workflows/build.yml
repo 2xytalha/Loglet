@@ -49,14 +49,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
-            gh release create "$TAG" Loglet.ipa --verify-tag --title "Loglet $TAG" --notes-file RELEASE_NOTES.md
           else
             TAG="v1.0.0"
-            if gh release view "$TAG" >/dev/null 2>&1; then
-              echo "Initial release already exists; use a new version tag for future releases."
+          fi
+          ASSET="Loglet-$TAG-unsigned.ipa"
+          mv Loglet.ipa "$ASSET"
+          sed -e 's/planned initial release/initial release/' -e 's/Release and IPA are pending successful Apple-platform compilation./The unsigned arm64 IPA passed the CI build./' -e 's/Release ve IPA, başarılı Apple platformu derlemesini bekliyor./Unsigned arm64 IPA, CI derlemesini başarıyla tamamladı./' RELEASE_NOTES.md > /tmp/loglet-release-notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A previous CI run may have published the legacy name before this update.
+            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq 'Loglet.ipa'; then
+              gh release upload "$TAG" "$ASSET" --clobber
+              gh release delete-asset "$TAG" Loglet.ipa --yes
+              gh release edit "$TAG" --notes-file /tmp/loglet-release-notes.md
             else
-              gh release create "$TAG" Loglet.ipa --target "$GITHUB_SHA" --title "Loglet $TAG" --notes-file RELEASE_NOTES.md
+              echo "Release already exists; use a new version tag for new builds."
             fi
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            gh release create "$TAG" "$ASSET" --verify-tag --title "Loglet $TAG" --notes-file /tmp/loglet-release-notes.md
+          else
+            gh release create "$TAG" "$ASSET" --target "$GITHUB_SHA" --title "Loglet $TAG" --notes-file /tmp/loglet-release-notes.md
           fi
