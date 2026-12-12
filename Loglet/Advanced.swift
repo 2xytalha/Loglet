@@ -23,6 +23,7 @@ struct LogletDeveloper: View {
             }
             Section {
                 Toggle(store.l("Debug mode", "Debug modu"), isOn: Binding(get: { store.demoMode }, set: { _ in store.toggleDemo() }))
+                if store.demoMode { Button(store.l("Regenerate demo data","Örnek verileri yenile")) { store.toggleDemo(); store.toggleDemo() }; LabeledContent(store.l("Transactions","İşlemler"),value:String(store.ledger.entries.count)) }
             } footer: { Text(store.l("Try one year of random sample transactions. Real data stays untouched. Sample changes disappear when you switch off or restart.", "Bir yıllık rastgele örnek işlemleri dene. Gerçek veriler korunur. Modu kapatınca veya uygulamayı yeniden açınca örnek değişiklikler silinir.")) }
         }.navigationTitle(store.l("Developer", "Geliştirici"))
     }
@@ -45,7 +46,7 @@ struct PrivacyGate<Content: View>: View {
                     Button(store.l("Unlock", "Kilidi aç")) { authenticate() }.buttonStyle(.borderedProminent).disabled(busy)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
             }
-            if enabled && phase == .background { Color(uiColor: .systemBackground).ignoresSafeArea() }
+            if phase != .active { Color(uiColor:.systemBackground).ignoresSafeArea().overlay { Text("Loglet").font(.title.bold()) }.zIndex(10) }
         }.onAppear { if enabled { authenticate() } }.onChange(of: phase) { _, v in
             if v == .background { unlocked = false }
             if v == .active && enabled && !unlocked { authenticate() }
@@ -69,6 +70,7 @@ struct SecuritySettings: View {
     @AppStorage("budgetWarnings") private var warnings = false
     @AppStorage("dailyReminder") private var reminder = false
     @AppStorage("paymentReminder") private var payment = false
+    @AppStorage("weeklySummary") private var weekly = false
     @State private var denied = false
     var body: some View {
         Form {
@@ -83,6 +85,10 @@ struct SecuritySettings: View {
             }
             Section(store.l("Notifications", "Bildirimler")) {
                 Toggle(store.l("Daily logging reminder · 20:00", "Günlük kayıt hatırlatıcısı · 20:00"), isOn: Binding(get: { reminder }, set: { v in configure(v, type: "daily") }))
+                Toggle(store.l("Weekly summary","Haftalık özet"),isOn:Binding(get:{weekly},set:{v in Task { @MainActor in
+                    if v { guard (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) == true else { denied = true; return }; weekly = true; store.refreshWeeklyNotification() }
+                    else { weekly = false; UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:["loglet-weekly"]) }
+                } }))
                 Toggle(store.l("Budget limit warning", "Bütçe limiti uyarısı"), isOn: Binding(get: { warnings }, set: { v in configure(v, type: "warning") }))
                 Toggle(store.l("Payment reminder · 09:00", "Ödeme hatırlatıcısı · 09:00"), isOn: Binding(get: { payment }, set: { v in configure(v, type: "payment") }))
             }
@@ -142,6 +148,8 @@ struct FinanceHub: View {
             Section(store.l("Plan", "Plan")) {
                 nav(.recurring, "Recurring transactions", "Tekrarlayan işlemler", "repeat")
                 nav(.installments, "Installments", "Taksitler", "creditcard")
+                NavigationLink { SubscriptionCenter() } label: { Label(store.l("Subscriptions","Abonelikler"),systemImage:"arrow.triangle.2.circlepath") }
+                NavigationLink { UpcomingPayments() } label: { Label(store.l("Upcoming payments","Yaklaşan ödemeler"),systemImage:"calendar.badge.clock") }
                 nav(.wallets, "Wallets", "Cüzdanlar", "wallet.bifold")
                 nav(.goals, "Savings goals", "Birikim hedefleri", "target")
                 nav(.debts, "Debts & receivables", "Borç ve alacaklar", "arrow.left.arrow.right")
@@ -195,6 +203,7 @@ struct PlanList: View {
 struct PlanDraft: Identifiable {
     var id = UUID()
     let kind: PlanScreen
+    var subscription = false
     var wallet: Wallet? = nil
     var goal: Goal? = nil
     var debt: Debt? = nil
@@ -212,6 +221,7 @@ struct PlanEditor: View {
     @State private var category: Category = .bills
     @State private var date = Date()
     @State private var frequency = "monthly"
+    @State private var subscription = false
     @State private var count = 3
     @State private var entryKind: EntryKind = .expense
     @State private var wallet: UUID?
@@ -237,6 +247,7 @@ struct PlanEditor: View {
             if draft.kind == .debts { Toggle(store.l("Money owed to me", "Bana ödenecek alacak"), isOn: $receivable) }
             if draft.kind == .recurring || draft.kind == .installments {
                 if draft.kind == .recurring {
+                    Toggle(store.l("Subscription","Abonelik"),isOn:$subscription)
                     Picker(store.t("type"), selection: $entryKind) { Text(store.t("expense")).tag(EntryKind.expense); Text(store.t("income")).tag(EntryKind.income) }
                     Picker(store.l("Frequency", "Sıklık"), selection: $frequency) { Text(store.l("Weekly", "Haftalık")).tag("weekly"); Text(store.l("Monthly", "Aylık")).tag("monthly"); Text(store.l("Yearly", "Yıllık")).tag("yearly") }
                 } else { Stepper(store.l("Installments", "Taksit sayısı") + ": \(count)", value: $count, in: 2...120).disabled(draft.plan != nil) }
@@ -252,6 +263,7 @@ struct PlanEditor: View {
     }
     func formatted(_ a: Decimal) -> String { NSDecimalNumber(decimal: a).stringValue.replacingOccurrences(of: ".", with: store.locale.decimalSeparator ?? ".") }
     func load() {
+        subscription = draft.plan?.subscription ?? draft.subscription
         if let w = draft.wallet { name = w.name; amount = formatted(abs(w.opening)); negative = w.opening < 0 }
         if let g = draft.goal { name = g.name; amount = formatted(g.target); progress = formatted(g.saved) }
         if let d = draft.debt { name = d.name; amount = formatted(d.total); progress = formatted(d.paid); receivable = d.receivable }
@@ -269,7 +281,7 @@ struct PlanEditor: View {
             case .limits: ex.limits[category.rawValue] = a
             case .recurring, .installments:
                 var p = draft.plan ?? PaymentPlan(name:n, amount:a, category:category, walletID: wallet, next:date)
-                p.name = n; p.category = entryKind == .income ? .other : category; p.walletID = wallet; p.kind = entryKind; p.next = date; p.frequency = draft.kind == .installments ? "monthly" : frequency; p.anchorDay = Calendar.current.component(.day, from: date)
+                p.subscription = draft.kind == .recurring && subscription; p.name = n; p.category = entryKind == .income ? .other : category; p.walletID = wallet; p.kind = entryKind; p.next = date; p.frequency = draft.kind == .installments ? "monthly" : frequency; p.anchorDay = Calendar.current.component(.day, from: date)
                 if draft.kind == .installments { if draft.plan == nil { p.installmentTotal = a; p.installmentCount = count; p.remaining = count; p.amount = Money.rounded(a / Decimal(count)) } } else { p.amount = a }
                 ex.plans.removeAll { $0.id == p.id }; ex.plans.append(p)
             }

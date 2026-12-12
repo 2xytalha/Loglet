@@ -1,5 +1,7 @@
-# Loglet 1.1.0
+# Loglet 1.2.0
 
-Budget planning, recurring entries, installments, wallets, savings, debt tracking, category limits, rollover, themes, calendar, calculator, dashboard preferences, biometric lock, local reminders, comparisons, heatmap, forecast, PDF reports and insights. Isolated one-year demo data, developer profile and issue feedback. Device IPA only.
+New bundle identifier: `com.talhaates.loglet`. Export JSON from the previous app before installing, then import it into the new app. The previous app's sandbox is separate.
 
-Bütçe planlama, tekrarlayan işlemler, taksitler, cüzdanlar, birikim, borç, kategori limitleri, devreden bütçe, temalar, takvim, hesap makinesi, ana ekran ayarları, biyometrik kilit, bildirimler, karşılaştırma, ısı haritası, tahmin, PDF raporu ve içgörüler. Ayrı demo verileri, geliştirici profili ve geri bildirim.
+Adds custom categories, subscriptions and upcoming payments, no-spend days, refunds, local receipt attachments and OCR, tags, favorites, duplication, split and bulk actions, custom reports, Wrapped, weekly reminders, snapshots, recently deleted, help, privacy cover and expanded demo. Device IPA only.
+
+Yeni paket kimliği nedeniyle önceki uygulamadan JSON yedeği alıp yeni uygulamaya aktarın.

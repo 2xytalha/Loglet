@@ -50,3 +50,7 @@ MIT (chosen as a proposed default for this new project). © 2026 Talha Ateş.
 ## 1.1 planning tools
 
 Recurring transactions, installments, wallets, savings and debt, category limits, optional rollover, calendar, calculator, analytics and PDF exports. Demo mode is temporary and does not change your real ledger. CSV remains transaction-only; JSON backs up planning data.
+
+### Migration to 1.2
+
+The bundle identifier is now `com.talhaates.loglet`. Export JSON from the old app and import it in the new one. Local receipt attachments are included in JSON, not CSV. Weekly summaries are scheduled from the most recent app session.

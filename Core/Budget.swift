@@ -17,6 +17,10 @@ public struct Entry: Codable, Identifiable, Equatable {
     public var kind: EntryKind = .expense
     public var walletID: UUID? = nil
     public var planID: UUID? = nil
+    public var customCategoryID: UUID?
+    public var tags: [String]?
+    public var receipt: ReceiptFile?
+    public var refundOf: UUID?
     public init(id: UUID = UUID(), amount: Decimal, category: Category, note: String = "", date: Date = Date(), kind: EntryKind = .expense, walletID: UUID? = nil, planID: UUID? = nil) { self.walletID = walletID; self.planID = planID; self.id = id; self.amount = amount; self.category = category; self.note = note; self.date = date; self.kind = kind }
 }
 public struct BudgetSettings: Codable, Equatable {
@@ -35,7 +39,7 @@ public struct Ledger: Codable, Equatable {
     public var extras: BudgetExtras? = nil
     public init() {}
     public func validated() throws -> Ledger {
-        guard version == 1, (1...31).contains(settings.cycleDay), Money.valid(settings.budget, allowZero: true), Locale.commonISOCurrencyCodes.contains(settings.currency), Set(entries.map(\.id)).count == entries.count, entries.allSatisfy({ Money.valid($0.amount) && $0.date.timeIntervalSinceReferenceDate.isFinite && $0.note.count <= 500 }), ["system","light","dark"].contains(settings.theme), (["system"] + ["en","tr","de","fr","es","it","pt","ru","zh-Hans","ja","ko","ar"]).contains(settings.language) else { throw LedgerError.invalid }
+        guard version == 1, (1...31).contains(settings.cycleDay), Money.valid(settings.budget, allowZero: true), Locale.commonISOCurrencyCodes.contains(settings.currency), Set(entries.map(\.id)).count == entries.count, entries.allSatisfy({ Money.valid($0.amount) && $0.date.timeIntervalSinceReferenceDate.isFinite && $0.note.count <= 500 && ($0.receipt?.data.count ?? 0) <= 2_000_000 && ($0.tags ?? []).count <= 20 }), ["system","light","dark"].contains(settings.theme), (["system"] + ["en","tr","de","fr","es","it","pt","ru","zh-Hans","ja","ko","ar"]).contains(settings.language) else { throw LedgerError.invalid }
         if let extras { guard extras.valid else { throw LedgerError.invalid } }
         return self
     }
@@ -70,7 +74,7 @@ public struct Summary {
     public let income: Decimal
     public var available: Decimal { budget + income - spent }
     public func daily(from date: Date, calendar: Calendar = .current) -> Decimal { max(0, available) / Decimal(cycle.daysRemaining(from: date, calendar: calendar)) }
-    public func total(_ category: Category) -> Decimal { entries.filter { $0.kind == .expense && $0.category == category }.reduce(0) { $0 + $1.amount } }
+    public func total(_ category: Category) -> Decimal { entries.filter { $0.kind == .expense && $0.category == category && $0.customCategoryID == nil }.reduce(0) { $0 + $1.amount } }
     public init(ledger: Ledger, date: Date = Date(), calendar: Calendar = .current) { let currentCycle = Cycle(containing: date, day: ledger.settings.cycleDay, calendar: calendar); cycle = currentCycle; entries = ledger.entries.filter { currentCycle.contains($0.date) }.sorted { $0.date > $1.date }; budget = ledger.settings.budget + ledger.carryover(before: currentCycle.start, calendar: calendar); spent = entries.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amount }; income = entries.filter { $0.kind == .income }.reduce(0) { $0 + $1.amount } }
 }
 
@@ -105,6 +109,7 @@ public struct PaymentPlan: Codable, Identifiable, Equatable {
     public var installmentTotal: Decimal?
     public var installmentCount: Int?
     public var anchorDay: Int?
+    public var subscription: Bool?
 }
 public struct BudgetExtras: Codable, Equatable {
     public var wallets: [Wallet] = []
@@ -116,6 +121,9 @@ public struct BudgetExtras: Codable, Equatable {
     public var accent = "green"
     public var showRecent = true
     public var showPrivacy = true
+    public var customCategories: [CustomCategory]?
+    public var favorites: [FavoriteEntry]?
+    public var trash: [TrashedEntry]?
     public init() {}
     public var valid: Bool {
         func unique<T: Identifiable>(_ values: [T]) -> Bool where T.ID == UUID { Set(values.map(\.id)).count == values.count }
@@ -126,6 +134,9 @@ public struct BudgetExtras: Codable, Equatable {
         && plans.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.amount) && ["weekly","monthly","yearly"].contains($0.frequency) && ($0.remaining.map { (0...120).contains($0) } ?? true) && $0.next.timeIntervalSinceReferenceDate.isFinite && ($0.installmentTotal.map { Money.valid($0) } ?? true) && ($0.installmentCount.map { (2...120).contains($0) } ?? true) && ($0.anchorDay.map { (1...31).contains($0) } ?? true) }
         && limits.allSatisfy { Category(rawValue: $0.key) != nil && Money.valid($0.value) }
         && ["green","blue","purple","orange","pink"].contains(accent)
+        && (customCategories ?? []).allSatisfy { !$0.name.isEmpty && $0.name.count <= 80 }
+        && (favorites ?? []).allSatisfy { Money.valid($0.entry.amount) }
+        && (trash ?? []).count <= 1000
     }
 }
 public extension Ledger {
@@ -194,7 +205,66 @@ public extension Ledger {
                 l.entries.append(Entry(amount: amount, category: c, date: date, walletID: Bool.random() ? bank.id : cash.id))
             }
         }
+        let sampleCategory = CustomCategory(name: "Coffee", symbol: "cup.and.saucer", color: "orange")
+        ex.customCategories = [sampleCategory]
+        let sampleAmount = max(Decimal(string:"0.01")!, Money.rounded(l.settings.budget / 100))
+        let next = calendar.date(byAdding: .day, value: 5, to: today) ?? today
+        var sub = PaymentPlan(name:"Music",amount:sampleAmount,category:.fun,walletID:bank.id,next:next)
+        sub.subscription = true
+        var installment = PaymentPlan(name:"Laptop",amount:sampleAmount,category:.shopping,walletID:bank.id,next:next)
+        installment.remaining = 4; installment.installmentCount = 4; installment.installmentTotal = sampleAmount * 4
+        ex.plans = [sub,installment]
+        if !l.entries.isEmpty { l.entries[0].tags = ["Sample"]; ex.favorites = [FavoriteEntry(entry:l.entries[0])] }
         l.extras = ex
         return l
+    }
+}
+
+public struct CustomCategory: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var name: String
+    public var symbol: String
+    public var color: String
+}
+public struct ReceiptFile: Codable, Equatable {
+    public var name: String
+    public var data: Data
+}
+public struct FavoriteEntry: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var entry: Entry
+}
+public struct TrashedEntry: Codable, Identifiable, Equatable {
+    public var id: UUID { entry.id }
+    public var entry: Entry
+    public var removed: Date = Date()
+}
+public extension Ledger {
+    mutating func trashEntries(_ ids: Set<UUID>, now: Date = Date()) {
+        var ex = options
+        var trash = (ex.trash ?? []).filter { now.timeIntervalSince($0.removed) < 30*86400 }
+        trash.append(contentsOf: entries.filter { ids.contains($0.id) }.map { TrashedEntry(entry:$0,removed:now) })
+        ex.trash = Array(trash.suffix(1000)); extras = ex
+        entries.removeAll { ids.contains($0.id) }
+    }
+    mutating func restoreEntry(_ id: UUID) {
+        var ex = options
+        guard let item = ex.trash?.first(where: { $0.id == id }), Date().timeIntervalSince(item.removed) < 30*86400 else { return }
+        if !entries.contains(where: { $0.id == id }) { entries.append(item.entry) }
+        ex.trash?.removeAll { $0.id == id }; extras = ex
+    }
+    func refundable(_ id: UUID) -> Decimal {
+        guard let original = entries.first(where: {$0.id == id && $0.kind == .expense}) else { return 0 }
+        return max(0,original.amount-entries.filter {$0.refundOf == id && $0.kind == .income}.reduce(0) {$0+$1.amount})
+    }
+    func subscriptionAnnual(_ plan: PaymentPlan) -> Decimal {
+        plan.amount * Decimal(plan.frequency == "weekly" ? 52 : plan.frequency == "yearly" ? 1 : 12)
+    }
+    func noSpendDays(from: Date, through: Date, calendar: Calendar = .current) -> Int {
+        let start = calendar.startOfDay(for:from), end = calendar.startOfDay(for:through)
+        guard end >= start else { return 0 }
+        let days = (calendar.dateComponents([.day],from:start,to:end).day ?? 0)+1
+        let spent = Set(entries.filter {$0.kind == .expense && $0.date >= start && calendar.startOfDay(for:$0.date) <= end}.map {calendar.startOfDay(for:$0.date)})
+        return max(0,days-spent.count)
     }
 }

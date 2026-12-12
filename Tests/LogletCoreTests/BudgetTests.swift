@@ -29,3 +29,20 @@ extension BudgetTests {
         XCTAssertEqual(l.entries.first?.amount,100)
     }
 }
+
+extension BudgetTests {
+    func testTrashAndRestore() {
+        var ledger = Ledger()
+        let e = Entry(amount:10,category:.food)
+        ledger.entries = [e]; ledger.trashEntries([e.id])
+        XCTAssertTrue(ledger.entries.isEmpty)
+        ledger.restoreEntry(e.id)
+        XCTAssertEqual(ledger.entries,[e])
+    }
+    func testRefundRemaining() {
+        var l = Ledger(); let e = Entry(amount:100,category:.shopping)
+        var refund = Entry(amount:30,category:.shopping,kind:.income)
+        refund.refundOf = e.id; l.entries = [e,refund]
+        XCTAssertEqual(l.refundable(e.id),70)
+    }
+}

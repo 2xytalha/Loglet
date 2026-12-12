@@ -4,10 +4,14 @@ import UIKit
 import LocalAuthentication
 import UserNotifications
 import Charts
+import PhotosUI
+import Vision
+import QuickLook
 
 struct EntryDraft: Identifiable {
     var id = UUID()
     var entry: Entry?
+    var isCopy = false
 }
 struct EntryEditor: View {
     @EnvironmentObject var store: Store
@@ -19,21 +23,122 @@ struct EntryEditor: View {
     @State private var date = Date()
     @State private var wallet: UUID?
     @State private var calculator = false
+    @State private var customID: UUID?
+    @State private var tags = ""
+    @State private var receipt: ReceiptFile?
+    @State private var photo: PhotosPickerItem?
+    @State private var attach = false
+    @State private var scanText = ""
+    @State private var scanAmount = ""
+    @State private var scanDate: Date?
+    @State private var split = false
+    @State private var splitAmount = ""
+    @State private var splitCategory: Category = .other
+    @State private var refund = false
+    @State private var refundAmount = ""
+    @State private var favoritePicker = false
+    @State private var copied: Entry?
+    @State private var previewURL: URL?
+    @State private var actionError = false
     @FocusState private var focus: Bool
     let draft: EntryDraft
     var value: Decimal? { Money.parse(amount, locale: store.locale) }
     var body: some View { NavigationStack { ScrollView { VStack(alignment: .leading, spacing: 18) {
         Picker(store.t("type"), selection: $kind) { Text(store.t("expense")).tag(EntryKind.expense); Text(store.t("income")).tag(EntryKind.income) }.pickerStyle(.segmented)
         VStack(spacing: 6) { Text(store.ledger.settings.currency).font(.caption.weight(.semibold)).foregroundStyle(.secondary); TextField("0", text: $amount).keyboardType(.decimalPad).font(.system(size: 54, weight: .bold, design: .rounded)).multilineTextAlignment(.center).minimumScaleFactor(0.5).focused($focus).accessibilityLabel(store.t("amount")) }.padding(.vertical, 12)
-        if kind == .expense { Text(store.t("categories")).font(.headline); LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) { ForEach(Category.allCases) { c in Button { category = c; UISelectionFeedbackGenerator().selectionChanged() } label: { VStack(spacing: 6) { Image(systemName: c.symbol).font(.title3); Text(store.t(c.rawValue)).font(.caption.weight(.medium)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7) }.frame(maxWidth: .infinity, minHeight: 64).foregroundStyle(category == c ? Palette.accent : .primary).background(category == c ? Palette.accent.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13)).overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(category == c ? Palette.accent : .clear, lineWidth: 1.5) } }.buttonStyle(.plain).accessibilityAddTraits(category == c ? .isSelected : []) } } }
+        if kind == .expense { Text(store.t("categories")).font(.headline); LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) { ForEach(Category.allCases) { c in Button { category = c; customID = nil; UISelectionFeedbackGenerator().selectionChanged() } label: { VStack(spacing: 6) { Image(systemName: c.symbol).font(.title3); Text(store.t(c.rawValue)).font(.caption.weight(.medium)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7) }.frame(maxWidth: .infinity, minHeight: 64).foregroundStyle(category == c && customID == nil ? Palette.accent : .primary).background(category == c && customID == nil ? Palette.accent.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13)).overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(category == c && customID == nil ? Palette.accent : .clear, lineWidth: 1.5) } }.buttonStyle(.plain).accessibilityAddTraits(category == c && customID == nil ? .isSelected : []) } } }
+        if kind == .expense && !(store.ledger.options.customCategories ?? []).isEmpty {
+            Picker(store.l("Custom category","Özel kategori"), selection:$customID) {
+                Text(store.l("None","Yok")).tag(UUID?.none)
+                ForEach(store.ledger.options.customCategories ?? []) { c in Label(c.name,systemImage:c.symbol).tag(Optional(c.id)) }
+            }.onChange(of:customID) { _,v in if v != nil { category = .other } }
+        }
         HStack { Button { calculator = true } label: { Label(store.l("Calculator", "Hesap makinesi"), systemImage: "plus.forwardslash.minus") }; Spacer() }
         if !store.ledger.options.wallets.isEmpty { Picker(store.l("Wallet", "Cüzdan"), selection: $wallet) { Text(store.l("Unassigned", "Atanmamış")).tag(UUID?.none); ForEach(store.ledger.options.wallets) { w in Text(w.name).tag(Optional(w.id)) } } }
         TextField(store.t("note"), text: $note).padding(12).background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12)).onChange(of: note) { _, new in if new.count > 500 { note = String(new.prefix(500)) } }
+        TextField(store.l("Tags (comma separated)","Etiketler (virgülle ayır)"),text:$tags)
         DatePicker(store.t("date"), selection: $date, in: ...Date(), displayedComponents: .date)
-        Button { save() } label: { Label(store.t("save"), systemImage: "checkmark").frame(maxWidth: .infinity).padding(7) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(value.map { !Money.valid($0) } ?? true)
+        DisclosureGroup(store.l("Receipt & scan","Fiş ve tarama")) {
+            PhotosPicker(selection:$photo,matching:.images) { Label(store.l("Choose photo","Fotoğraf seç"),systemImage:"photo") }
+            Button { attach = true } label: { Label(store.l("Attach PDF or image","PDF veya görsel ekle"),systemImage:"paperclip") }
+            if let receipt {
+                Text(receipt.name).font(.caption)
+                if let img = UIImage(data:receipt.data) { Image(uiImage:img).resizable().scaledToFit().frame(maxHeight:160); Button(store.l("Scan receipt","Fişi tara")) { scan(receipt.data) } }
+                Button(store.l("Preview file","Dosyayı önizle")) { previewURL = try? ReceiptPreview.write(receipt) }
+                Button(store.t("delete"),role:.destructive) { self.receipt = nil; scanText = ""; scanAmount = ""; scanDate = nil }
+            }
+            if !scanText.isEmpty { Text(scanText).font(.caption).textSelection(.enabled); if !scanAmount.isEmpty { Button(store.l("Use detected amount","Algılanan tutarı kullan") + ": " + scanAmount) { amount = scanAmount } }; if let scanDate { Button(store.l("Use detected date","Algılanan tarihi kullan") + ": " + store.date(scanDate)) { date = min(scanDate,Date()) } } }
+        }
+        if draft.entry == nil && kind == .expense {
+            Toggle(store.l("Split expense","Harcamayı böl"),isOn:$split)
+            if split { TextField(store.l("Second category amount","İkinci kategori tutarı"),text:$splitAmount).keyboardType(.decimalPad); Picker(store.l("Second category","İkinci kategori"),selection:$splitCategory) { ForEach(Category.allCases) { Text(store.t($0.rawValue)).tag($0) } } }
+        }
+        Button { favoritePicker = true } label: { Label(store.l("Use favorite","Favori kullan"),systemImage:"star") }
+        if let entry = draft.entry {
+            Button { store.changeExtras { ex in var fav = ex.favorites ?? []; var copy = entry; copy.receipt = nil; fav.append(FavoriteEntry(entry:copy)); ex.favorites = fav } } label: { Label(store.l("Save as favorite","Favorilere ekle"),systemImage:"star") }
+            Button { copied = entry; date = Date(); refund = false } label: { Label(store.l("Duplicate transaction","İşlemi kopyala"),systemImage:"plus.square.on.square") }
+            if copied != nil { Text(store.l("Saving creates a new transaction.","Kaydetmek yeni işlem oluşturur.")).font(.caption) }
+            if store.ledger.refundable(entry.id) > 0 && copied == nil {
+                Toggle(store.l("Record refund","İade kaydet"),isOn:$refund)
+                if refund { TextField(store.l("Refund amount","İade tutarı"),text:$refundAmount).keyboardType(.decimalPad); Button(store.l("Save refund","İadeyi kaydet")) { saveRefund(entry) } }
+            }
+        }
+        Button { save() } label: { Label(store.t("save"), systemImage: "checkmark").frame(maxWidth: .infinity).padding(7) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!validEntry)
         if let entry = draft.entry { Button(role: .destructive) { store.remove(entry); if store.deleted?.id == entry.id { dismiss() } } label: { Text(store.t("delete")).frame(maxWidth: .infinity) }.padding(.top, 6) }
-    }.padding(20) }.scrollDismissesKeyboard(.interactively).navigationTitle(store.t(draft.entry == nil ? "newEntry" : "editEntry")).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button(store.t("cancel")) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button(store.t("save")) { save() }.disabled(value.map { !Money.valid($0) } ?? true).fontWeight(.semibold) }; ToolbarItemGroup(placement: .keyboard) { Spacer(); Button(store.t("done")) { focus = false } } }.sheet(isPresented: $calculator) { CalculatorPanel(amount: $amount) }.onAppear { if let e = draft.entry { amount = NSDecimalNumber(decimal: e.amount).stringValue.replacingOccurrences(of: ".", with: store.locale.decimalSeparator ?? "."); note = e.note; category = e.category; kind = e.kind; date = e.date; wallet = e.walletID } else { focus = true } } } }
-    func save() { guard let value, Money.valid(value) else { return }; if store.upsert(Entry(id: draft.entry?.id ?? UUID(), amount: value, category: kind == .income ? .other : category, note: note.trimmingCharacters(in: .whitespacesAndNewlines), date: date, kind: kind, walletID: wallet, planID: draft.entry?.planID)) { UINotificationFeedbackGenerator().notificationOccurred(.success); dismiss() } }
+    }.padding(20) }.scrollDismissesKeyboard(.interactively).navigationTitle(store.t(draft.entry == nil ? "newEntry" : "editEntry")).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button(store.t("cancel")) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button(store.t("save")) { save() }.disabled(!validEntry).fontWeight(.semibold) }; ToolbarItemGroup(placement: .keyboard) { Spacer(); Button(store.t("done")) { focus = false } } }.sheet(isPresented: $calculator) { CalculatorPanel(amount: $amount) }
+        .sheet(isPresented:$favoritePicker) { FavoritesView { item in load(item); copied = item; date = Date(); favoritePicker = false } }
+        .fileImporter(isPresented:$attach,allowedContentTypes:[.pdf,.image]) { result in
+            do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; let data = try Data(contentsOf:url); guard data.count <= 2_000_000 else { actionError = true; return }; receipt = ReceiptFile(name:url.lastPathComponent,data:data) } catch { actionError = true }
+        }
+        .onChange(of:photo) { _, item in Task { @MainActor in if let item, let data = try? await item.loadTransferable(type:Data.self), let image = UIImage(data:data), let jpg = ReceiptPreview.compress(image) { receipt = ReceiptFile(name:"Receipt.jpg",data:jpg) } else { actionError = true } } }
+        .quickLookPreview($previewURL)
+        .alert(store.l("Unable to complete action","İşlem tamamlanamadı"),isPresented:$actionError) { Button(store.t("ok")) {} } message: { Text(store.l("Check the amount or file size (2 MB maximum).","Tutarı veya dosya boyutunu kontrol et (en fazla 2 MB).")) }.onAppear { if let e = draft.entry { amount = NSDecimalNumber(decimal: e.amount).stringValue.replacingOccurrences(of: ".", with: store.locale.decimalSeparator ?? "."); note = e.note; category = e.category; kind = e.kind; date = e.date; wallet = e.walletID; customID = e.customCategoryID; tags = (e.tags ?? []).joined(separator:", "); receipt = e.receipt } else { focus = true } } } }
+    var validEntry: Bool {
+        guard let v = value, Money.valid(v) else { return false }
+        if copied == nil, let originalID = draft.entry?.refundOf, let old = draft.entry { if kind != .income || v > store.ledger.refundable(originalID) + old.amount { return false } }
+        if split && kind == .expense && draft.entry == nil { guard let part = Money.parse(splitAmount,locale:store.locale), part > 0, part < v else { return false } }
+        return true
+    }
+    func load(_ entry: Entry) {
+        amount = NSDecimalNumber(decimal:entry.amount).stringValue.replacingOccurrences(of:".",with:store.locale.decimalSeparator ?? ".")
+        note = entry.note; category = entry.category; kind = entry.kind; wallet = entry.walletID; customID = entry.customCategoryID; tags = (entry.tags ?? []).joined(separator:", "); receipt = nil
+    }
+    func saveRefund(_ original: Entry) {
+        guard let amount = Money.parse(refundAmount,locale:store.locale), Money.valid(amount), amount <= store.ledger.refundable(original.id) else { actionError = true; return }
+        var r = Entry(amount:amount,category:original.category,note:store.l("Refund","İade") + " · " + String(original.note.prefix(450)),kind:.income,walletID:original.walletID)
+        r.refundOf = original.id; r.customCategoryID = original.customCategoryID
+        if store.upsert(r) { dismiss() }
+    }
+    func scan(_ data: Data) {
+        guard let img = UIImage(data:data)?.cgImage else { actionError = true; return }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        do {
+            try VNImageRequestHandler(cgImage:img,options:[:]).perform([request])
+            let lines = (request.results ?? []).compactMap {$0.topCandidates(1).first?.string}
+            scanText = lines.joined(separator:"\n")
+            let preferred = lines.filter { let line = $0.lowercased(); return line.contains("total") || line.contains("toplam") }
+            let source = preferred.isEmpty ? lines : preferred
+            let regex = try NSRegularExpression(pattern:#"\d+[.,]\d{2}\b"#)
+            let candidates = source.flatMap { line in regex.matches(in:line,range:NSRange(line.startIndex...,in:line)).compactMap { Range($0.range,in:line).map { String(line[$0]) } } }
+            scanAmount = candidates.last?.replacingOccurrences(of:",",with:".").replacingOccurrences(of:".",with:store.locale.decimalSeparator ?? ".") ?? ""
+            let detector = try NSDataDetector(types:NSTextCheckingResult.CheckingType.date.rawValue)
+            scanDate = detector.firstMatch(in:scanText,range:NSRange(scanText.startIndex...,in:scanText))?.date
+        } catch { actionError = true }
+    }
+    func save() {
+        guard validEntry, let value else { return }
+        let old = draft.entry
+        var entry = Entry(id: copied != nil ? UUID() : old?.id ?? UUID(), amount:value,category:kind == .income ? .other : category,note:note.trimmingCharacters(in:.whitespacesAndNewlines),date:date,kind:kind,walletID:wallet,planID:copied == nil ? old?.planID : nil)
+        entry.customCategoryID = kind == .expense ? customID : nil
+        entry.tags = Array(Set(tags.split(separator:",").map {String($0.trimmingCharacters(in:.whitespacesAndNewlines).prefix(50))}.filter {!$0.isEmpty})).sorted().prefix(20).map {$0}
+        entry.receipt = receipt; entry.refundOf = copied == nil ? old?.refundOf : nil
+        if split && kind == .expense && old == nil, let part = Money.parse(splitAmount,locale:store.locale) {
+            var next = store.ledger; entry.amount = value-part
+            var second = Entry(amount:part,category:splitCategory,note:entry.note,date:date,kind:kind,walletID:wallet); second.tags = entry.tags
+            next.entries += [entry,second]; if store.save(next) { dismiss() }
+        } else if store.upsert(entry) { UINotificationFeedbackGenerator().notificationOccurred(.success); dismiss() }
+    }
 }
 struct ExportDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.json, .commaSeparatedText] }
@@ -74,14 +179,21 @@ struct SettingsView: View {
             Toggle(store.l("Privacy note", "Gizlilik notu"), isOn: Binding(get: { store.ledger.options.showPrivacy }, set: { v in store.changeExtras { $0.showPrivacy = v } }))
         }
         NavigationLink { SecuritySettings() } label: { Label(store.l("App lock & notifications", "Uygulama kilidi ve bildirimler"), systemImage: "lock.shield") }
+        Section(store.l("Tools","Araçlar")) {
+            NavigationLink { CustomCategoriesView() } label: { Label(store.l("Custom categories","Özel kategoriler"),systemImage:"tag") }
+            NavigationLink { FavoritesView(select:nil) } label: { Label(store.l("Favorites","Favoriler"),systemImage:"star") }
+            NavigationLink { TrashView() } label: { Label(store.l("Recently deleted","Son silinenler"),systemImage:"trash") }
+            NavigationLink { SnapshotsView() } label: { Label(store.l("Local backups","Yerel yedekler"),systemImage:"externaldrive") }
+        }
         Section(store.l("Support", "Destek")) {
+            NavigationLink { LogletHelp() } label: { Label(store.l("Help and guide","Yardım ve rehber"),systemImage:"questionmark.circle") }
             Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { Label(store.l("Feedback and bugs", "Geri bildirim ve hatalar"), systemImage: "bubble.left.and.bubble.right") }
         }
-        Section(store.t("about")) { NavigationLink { LogletDeveloper() } label: { HStack { Label(store.l("Developer", "Geliştirici"), systemImage: "person.crop.circle"); Spacer(); Text("Talha Ateş").foregroundStyle(.secondary) } }; HStack { Text("Loglet"); Spacer(); Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0").foregroundStyle(.secondary) }; Text("No ads. No subscriptions. Just code.").font(.footnote).foregroundStyle(.secondary) }
+        Section(store.t("about")) { NavigationLink { LogletDeveloper() } label: { HStack { Label(store.l("Developer", "Geliştirici"), systemImage: "person.crop.circle"); Spacer(); Text("Talha Ateş").foregroundStyle(.secondary) } }; HStack { Text("Loglet"); Spacer(); Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0").foregroundStyle(.secondary) }; Text(store.l("No ads. No subscriptions. Just code.","Reklam yok. Abonelik yok. Sadece kod.")).font(.footnote).foregroundStyle(.secondary) }
     }.navigationTitle(store.t("settings")).onAppear { refreshBudget() }.fileExporter(isPresented: $exporting, document: document, contentType: exportType, defaultFilename: "Loglet-\(String(Date().ISO8601Format().prefix(10)))") { if case .failure = $0 { store.error = true } }.fileImporter(isPresented: $importing, allowedContentTypes: [.json, .commaSeparatedText]) { result in
         do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; let data = try Data(contentsOf: url); if url.pathExtension.lowercased() == "csv" { store.merge(try Transfer.decodeCSV(data)) } else { pending = try Transfer.decodeJSON(data); confirmRestore = true } } catch { store.error = true }
     }.alert(store.t("restore"), isPresented: $confirmRestore) { Button(store.t("cancel"), role: .cancel) { pending = nil }; Button(store.t("restore"), role: .destructive) { if var pending { pending.settings.onboarded = true; if store.save(pending) { store.deleted = nil; refreshBudget() } }; pending = nil } } message: { Text(store.t("restoreDetail")) }
-    .alert(store.t("erase"), isPresented: $confirmErase) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("erase"), role: .destructive) { var next = Ledger(); next.settings = store.ledger.settings; if store.save(next) { store.deleted = nil } } } message: { Text(store.t("eraseDetail")) }
+    .alert(store.t("erase"), isPresented: $confirmErase) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("erase"), role: .destructive) { var next = Ledger(); next.settings = store.ledger.settings; if store.save(next) { store.deleted = nil; if !store.demoMode { LocalSnapshots.clear() } } } } message: { Text(store.t("eraseDetail")) }
     .alert(store.t("currency"), isPresented: $confirmCurrency) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("continue")) { store.settings { $0.currency = pendingCurrency } } } message: { Text(store.t("currencyDetail")) }
     }
     func refreshBudget() { budget = NSDecimalNumber(decimal: store.ledger.settings.budget).stringValue.replacingOccurrences(of: ".", with: store.locale.decimalSeparator ?? ".") }
