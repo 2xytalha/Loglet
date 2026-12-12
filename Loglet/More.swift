@@ -30,7 +30,7 @@ struct CustomCategoriesView: View {
             Section(store.l("Edit category","Kategori düzenle")) {
                 TextField(store.l("Name","Ad"),text:$name)
                 Picker(store.l("Icon","Simge"),selection:$symbol) { ForEach(symbols,id:\.self) { Image(systemName:$0).tag($0) } }
-                Picker(store.l("Color","Renk"),selection:$color) { ForEach(["green","blue","purple","orange","pink","red"],id:\.self) { Label { Text(store.colorName($0)) } icon: { Image(systemName:"circle.fill").foregroundStyle(categoryTint($0)) }.tag($0) } }
+                Picker(store.l("Color","Renk"),selection:$color) { ForEach(["green","blue","purple","orange","pink","red"],id:\.self) { colorKey in Label { Text(store.colorName(colorKey)) } icon: { Image(systemName:"circle.fill").foregroundStyle(categoryTint(colorKey)) }.tag(colorKey) } }
                 Button(store.t("save")) {
                     let n = String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
                     guard !n.isEmpty else { return }
