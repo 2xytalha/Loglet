@@ -60,3 +60,18 @@ extension BudgetTests {
         XCTAssertGreaterThan(s.paydayCountdown(from:Date()),0)
     }
 }
+
+extension BudgetTests {
+    func testPlaceRoundTripAndLegacyCSV() throws {
+        var ledger = Ledger()
+        var entry = Entry(amount:42,category:.food,date:date(2026,12,12))
+        entry.location = "Cafe, Istanbul"
+        ledger.entries = [entry]
+        XCTAssertEqual(try Transfer.decodeJSON(Transfer.json(ledger)),ledger)
+        XCTAssertEqual(try Transfer.decodeCSV(Transfer.csv(ledger.entries)),ledger.entries)
+        let old = "id,date,amount,category,note,kind\n\(entry.id.uuidString),2026-12-12T00:00:00Z,42,food,,expense"
+        XCTAssertNil(try Transfer.decodeCSV(Data(old.utf8)).first?.location)
+        ledger.entries[0].location = String(repeating:"x",count:121)
+        XCTAssertThrowsError(try ledger.validated())
+    }
+}

@@ -18,6 +18,7 @@ struct EntryEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var amount = ""
     @State private var note = ""
+    @State private var location = ""
     @State private var category: Category = .food
     @State private var kind: EntryKind = .expense
     @State private var date = Date()
@@ -56,6 +57,11 @@ struct EntryEditor: View {
         HStack { Button { calculator = true } label: { Label(store.l("Calculator", "Hesap makinesi"), systemImage: "plus.forwardslash.minus") }; Spacer() }
         if !store.ledger.options.wallets.isEmpty { Picker(store.l("Wallet", "Cüzdan"), selection: $wallet) { Text(store.l("Unassigned", "Atanmamış")).tag(UUID?.none); ForEach(store.ledger.options.wallets) { w in Text(w.name).tag(Optional(w.id)) } } }
         TextField(store.t("note"), text: $note).padding(12).background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12)).onChange(of: note) { _, new in if new.count > 500 { note = String(new.prefix(500)) } }
+        HStack(spacing:12) {
+            MenuIcon(symbol:"mappin.and.ellipse",color:.teal)
+            TextField(store.l("Place or store (optional)","Konum veya mağaza (isteğe bağlı)"),text:$location)
+                .onChange(of:location) { _,value in if value.count > 120 { location = String(value.prefix(120)) } }
+        }.padding(12).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:12))
         TextField(store.l("Tags (comma separated)","Etiketler (virgülle ayır)"),text:$tags)
         DatePicker(store.t("date"), selection: $date, in: ...Date(), displayedComponents: .date)
         DisclosureGroup(store.l("Receipt & scan","Fiş ve tarama")) {
@@ -92,7 +98,7 @@ struct EntryEditor: View {
         }
         .onChange(of:photo) { _, item in Task { @MainActor in if let item, let data = try? await item.loadTransferable(type:Data.self), let image = UIImage(data:data), let jpg = ReceiptPreview.compress(image) { receipt = ReceiptFile(name:"Receipt.jpg",data:jpg) } else { actionError = true } } }
         .quickLookPreview($previewURL)
-        .alert(store.l("Unable to complete action","İşlem tamamlanamadı"),isPresented:$actionError) { Button(store.t("ok")) {} } message: { Text(store.l("Check the amount or file size (2 MB maximum).","Tutarı veya dosya boyutunu kontrol et (en fazla 2 MB).")) }.onAppear { if let e = draft.entry { if draft.isCopy { copied = e }; amount = NSDecimalNumber(decimal: e.amount).stringValue.replacingOccurrences(of: ".", with: store.locale.decimalSeparator ?? "."); note = e.note; category = e.category; kind = e.kind; date = draft.isCopy ? Date() : e.date; wallet = e.walletID; customID = e.customCategoryID; tags = (e.tags ?? []).joined(separator:", "); receipt = draft.isCopy ? nil : e.receipt } else { focus = true } } } }
+        .alert(store.l("Unable to complete action","İşlem tamamlanamadı"),isPresented:$actionError) { Button(store.t("ok")) {} } message: { Text(store.l("Check the amount or file size (2 MB maximum).","Tutarı veya dosya boyutunu kontrol et (en fazla 2 MB).")) }.onAppear { if let e = draft.entry { if draft.isCopy { copied = e }; amount = NSDecimalNumber(decimal: e.amount).stringValue.replacingOccurrences(of: ".", with: store.locale.decimalSeparator ?? "."); note = e.note; location = e.location ?? ""; category = e.category; kind = e.kind; date = draft.isCopy ? Date() : e.date; wallet = e.walletID; customID = e.customCategoryID; tags = (e.tags ?? []).joined(separator:", "); receipt = draft.isCopy ? nil : e.receipt } else { focus = true } } } }
     var validEntry: Bool {
         guard let v = value, Money.valid(v) else { return false }
         if copied == nil, let originalID = draft.entry?.refundOf, let old = draft.entry { if kind != .income || v > store.ledger.refundable(originalID) + old.amount { return false } }
@@ -101,12 +107,12 @@ struct EntryEditor: View {
     }
     func load(_ entry: Entry) {
         amount = NSDecimalNumber(decimal:entry.amount).stringValue.replacingOccurrences(of:".",with:store.locale.decimalSeparator ?? ".")
-        note = entry.note; category = entry.category; kind = entry.kind; wallet = entry.walletID; customID = entry.customCategoryID; tags = (entry.tags ?? []).joined(separator:", "); receipt = nil
+        note = entry.note; location = entry.location ?? ""; category = entry.category; kind = entry.kind; wallet = entry.walletID; customID = entry.customCategoryID; tags = (entry.tags ?? []).joined(separator:", "); receipt = nil
     }
     func saveRefund(_ original: Entry) {
         guard let amount = Money.parse(refundAmount,locale:store.locale), Money.valid(amount), amount <= store.ledger.refundable(original.id) else { actionError = true; return }
         var r = Entry(amount:amount,category:original.category,note:store.l("Refund","İade") + " · " + String(original.note.prefix(450)),kind:.income,walletID:original.walletID)
-        r.refundOf = original.id; r.customCategoryID = original.customCategoryID
+        r.refundOf = original.id; r.customCategoryID = original.customCategoryID; r.location = original.location
         if store.upsert(r) { dismiss() }
     }
     func scan(_ data: Data) {
@@ -132,10 +138,11 @@ struct EntryEditor: View {
         var entry = Entry(id: copied != nil ? UUID() : old?.id ?? UUID(), amount:value,category:kind == .income ? .other : category,note:note.trimmingCharacters(in:.whitespacesAndNewlines),date:date,kind:kind,walletID:wallet,planID:copied == nil ? old?.planID : nil)
         entry.customCategoryID = kind == .expense ? customID : nil
         entry.tags = Array(Set(tags.split(separator:",").map {String($0.trimmingCharacters(in:.whitespacesAndNewlines).prefix(50))}.filter {!$0.isEmpty})).sorted().prefix(20).map {$0}
+        let place = String(location.trimmingCharacters(in:.whitespacesAndNewlines).prefix(120)); entry.location = place.isEmpty ? nil : place
         entry.receipt = receipt; entry.refundOf = copied == nil ? old?.refundOf : nil
         if split && kind == .expense && old == nil, let part = Money.parse(splitAmount,locale:store.locale) {
             var next = store.ledger; entry.amount = value-part
-            var second = Entry(amount:part,category:splitCategory,note:entry.note,date:date,kind:kind,walletID:wallet); second.tags = entry.tags
+            var second = Entry(amount:part,category:splitCategory,note:entry.note,date:date,kind:kind,walletID:wallet); second.tags = entry.tags; second.location = entry.location
             next.entries += [entry,second]; if store.save(next) { dismiss() }
         } else if store.upsert(entry) { store.successFeedback(); dismiss() }
     }
@@ -164,20 +171,18 @@ struct SettingsView: View {
     var body: some View { Form {
         Section(store.t("budget")) {
             HStack { Text(store.t("monthlyBudget")); Spacer(); TextField("0", text: $budget).keyboardType(.decimalPad).multilineTextAlignment(.trailing).focused($focus).frame(minWidth: 70).accessibilityLabel(store.t("monthlyBudget")); Text(store.ledger.settings.currency).foregroundStyle(.secondary) }
-            Button(store.t("saveBudget")) { if let v = Money.parse(budget, locale: store.locale) { store.settings { $0.budget = v }; focus = false } }.disabled(Money.parse(budget, locale: store.locale) == nil)
+            Button { if let v = Money.parse(budget, locale: store.locale) { store.settings { $0.budget = v }; focus = false } } label: { MenuTile(title:store.t("saveBudget"),symbol:"checkmark",color:store.accent) }.disabled(Money.parse(budget, locale: store.locale) == nil)
             Picker(store.t("cycleDay"), selection: Binding(get: { store.ledger.settings.cycleDay }, set: { v in store.settings { $0.cycleDay = v } })) { ForEach(1...31, id: \.self) { Text($0.formatted(.number.locale(store.locale))).tag($0) } }
             Picker(store.t("currency"), selection: Binding(get: { store.ledger.settings.currency }, set: { v in pendingCurrency = v; confirmCurrency = true })) { ForEach(Locale.commonISOCurrencyCodes.sorted(), id: \.self) { Text($0).tag($0) } }
         }
-        Section(store.t("appearance")) { Picker(store.t("theme"), selection: Binding(get: { store.ledger.settings.theme }, set: { v in store.settings { $0.theme = v } })) { ForEach(["system","light","dark"], id: \.self) { Text(store.t($0)).tag($0) } }; Picker(store.t("language"), selection: Binding(get: { store.ledger.settings.language }, set: { v in store.settings { $0.language = v }; refreshBudget() })) { ForEach(langs, id: \.0) { lang in Text(lang.0 == "system" ? store.t("system") : lang.1).tag(lang.0) } } }
+        Section(store.t("appearance")) { Picker(selection: Binding(get: { store.ledger.settings.theme }, set: { v in store.settings { $0.theme = v } })) { ForEach(["system","light","dark"], id: \.self) { Text(store.t($0)).tag($0) } } label: { MenuTile(title:store.t("theme"),symbol:"circle.lefthalf.filled",color:.indigo) }; Picker(selection: Binding(get: { store.ledger.settings.language }, set: { v in store.settings { $0.language = v }; refreshBudget() })) { ForEach(langs, id: \.0) { lang in Text(lang.0 == "system" ? store.t("system") : lang.1).tag(lang.0) } } label: { MenuTile(title:store.t("language"),symbol:"globe",color:.blue) } }
 
         
         Section(store.l("Personalization", "Kişiselleştirme")) {
-            Picker(store.l("Accent color", "Vurgu rengi"), selection: Binding(get: { store.ledger.options.accent }, set: { v in store.changeExtras { $0.accent = v } })) {
-                ForEach(["green","blue","purple","orange","pink","ocean","midnight","sunset","lavender","forest"], id: \.self) { c in Label { Text(store.colorName(c)) } icon: { Image(systemName:"circle.fill").foregroundStyle(themeColors(c).accent) }.tag(c) }
-            }
-            Toggle(store.l("Haptic feedback","Dokunsal geri bildirim"),isOn:Binding(get:{store.haptics},set:{v in store.changeExtras {$0.haptics = v}; store.selectionFeedback()}))
-            Toggle(store.l("Recent transactions", "Son işlemler"), isOn: Binding(get: { store.ledger.options.showRecent }, set: { v in store.changeExtras { $0.showRecent = v } }))
-            Toggle(store.l("Privacy note", "Gizlilik notu"), isOn: Binding(get: { store.ledger.options.showPrivacy }, set: { v in store.changeExtras { $0.showPrivacy = v } }))
+            ColorPalettePicker(title:store.l("Accent color","Vurgu rengi"),keys:["green","blue","purple","orange","pink","ocean","midnight","sunset","lavender","forest"],selection:Binding(get:{store.ledger.options.accent},set:{v in store.changeExtras {$0.accent = v}}),isTheme:true)
+            Toggle(isOn:Binding(get:{store.haptics},set:{v in store.changeExtras {$0.haptics = v}; store.selectionFeedback()})) { MenuTile(title:store.l("Haptic feedback","Dokunsal geri bildirim"),symbol:"waveform",color:.purple) }
+            Toggle(isOn:Binding(get:{store.ledger.options.showRecent},set:{v in store.changeExtras {$0.showRecent = v}})) { MenuTile(title:store.l("Recent transactions","Son işlemler"),symbol:"clock",color:.blue) }
+            Toggle(isOn:Binding(get:{store.ledger.options.showPrivacy},set:{v in store.changeExtras {$0.showPrivacy = v}})) { MenuTile(title:store.l("Privacy note","Gizlilik notu"),symbol:"lock.shield",color:.teal) }
         }
         Section(store.t("privacy")) { NavigationLink { SecuritySettings() } label: { MenuTile(title:store.l("App lock & notifications","Uygulama kilidi ve bildirimler"),symbol:"lock.shield",color:.blue) }; NavigationLink { BackupReminderView() } label: { MenuTile(title:store.l("Backup reminder","Yedekleme hatırlatıcısı"),symbol:"bell.badge",color:.orange) } }
         Section(store.l("Tools","Araçlar")) {
@@ -185,12 +190,12 @@ struct SettingsView: View {
             NavigationLink { FavoritesView(select:nil) } label: { MenuTile(title:store.l("Favorites","Favoriler"),symbol:"star",color:.yellow) }
             NavigationLink { TrashView() } label: { MenuTile(title:store.l("Recently deleted","Son silinenler"),symbol:"trash",color:.red) }
         }
-        Section { Button { export(.json) } label: { Label(store.t("exportJSON"), systemImage: "square.and.arrow.up") }; Button { export(.commaSeparatedText) } label: { Label(store.t("exportCSV"), systemImage: "tablecells") }; Button { importing = true } label: { Label(store.t("import"), systemImage: "square.and.arrow.down") }; NavigationLink { SnapshotsView() } label: { MenuTile(title:store.l("Local backups","Yerel yedekler"),symbol:"externaldrive",color:.blue) }; Button(role:.destructive) { confirmErase = true } label: { Label(store.t("erase"),systemImage:"trash") } } header: { Text(store.t("data")) } footer: { Text(store.t("transferDetail")) }
+        Section { Button { export(.json) } label: { MenuTile(title:store.t("exportJSON"),symbol:"square.and.arrow.up",color:.blue) }; Button { export(.commaSeparatedText) } label: { MenuTile(title:store.t("exportCSV"),symbol:"tablecells",color:.green) }; Button { importing = true } label: { MenuTile(title:store.t("import"),symbol:"square.and.arrow.down",color:.purple) }; NavigationLink { SnapshotsView() } label: { MenuTile(title:store.l("Local backups","Yerel yedekler"),symbol:"externaldrive",color:.blue) }; Button(role:.destructive) { confirmErase = true } label: { MenuTile(title:store.t("erase"),symbol:"trash",color:.red,destructive:true) } } header: { Text(store.t("data")) } footer: { Text(store.t("transferDetail")) }
         Section(store.l("Support", "Destek")) {
             NavigationLink { LogletHelp() } label: { MenuTile(title:store.l("Help and guide","Yardım ve rehber"),symbol:"questionmark.circle",color:.teal) }
-            Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { Label(store.l("Feedback and bugs", "Geri bildirim ve hatalar"), systemImage: "bubble.left.and.bubble.right") }
+            Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { MenuTile(title:store.l("Feedback and bugs","Geri bildirim ve hatalar"),symbol:"bubble.left.and.bubble.right",color:.teal) }
         }
-        Section(store.t("about")) { NavigationLink { UpdatesView() } label: { MenuTile(title:store.l("Check for updates","Güncelleme kontrolü"),symbol:"arrow.triangle.2.circlepath",color:.blue) }; NavigationLink { VersionHistory() } label: { MenuTile(title:store.l("Version history","Sürüm geçmişi"),symbol:"clock.arrow.circlepath",color:.purple) }; NavigationLink { LogletDeveloper() } label: { HStack { Label(store.l("Developer", "Geliştirici"), systemImage: "person.crop.circle"); Spacer(); Text("Talha Ateş").foregroundStyle(.secondary) } }; HStack { Text("Loglet"); Spacer(); Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0").foregroundStyle(.secondary) }; Text(store.l("No ads. No subscriptions. Just code.","Reklam yok. Abonelik yok. Sadece kod.")).font(.footnote).foregroundStyle(.secondary) }
+        Section(store.t("about")) { NavigationLink { UpdatesView() } label: { MenuTile(title:store.l("Check for updates","Güncelleme kontrolü"),symbol:"arrow.triangle.2.circlepath",color:.blue) }; NavigationLink { VersionHistory() } label: { MenuTile(title:store.l("Version history","Sürüm geçmişi"),symbol:"clock.arrow.circlepath",color:.purple) }; NavigationLink { LogletDeveloper() } label: { HStack { MenuTile(title:store.l("Developer","Geliştirici"),symbol:"person.crop.circle",color:.indigo); Text("Talha Ateş").font(.subheadline).foregroundStyle(.secondary) } }; HStack { MenuTile(title:"Loglet",symbol:"info.circle",color:.gray); Text(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0").font(.subheadline).foregroundStyle(.secondary) }; Text(store.l("No ads. No subscriptions. Just code.","Reklam yok. Abonelik yok. Sadece kod.")).font(.footnote).foregroundStyle(.secondary) }
     }.navigationTitle(store.t("settings")).onAppear { refreshBudget() }.fileExporter(isPresented: $exporting, document: document, contentType: exportType, defaultFilename: "Loglet-\(String(Date().ISO8601Format().prefix(10)))") { if case .failure = $0 { store.error = true } }.fileImporter(isPresented: $importing, allowedContentTypes: [.json, .commaSeparatedText]) { result in
         do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; let data = try Data(contentsOf: url); if url.pathExtension.lowercased() == "csv" { store.merge(try Transfer.decodeCSV(data)) } else { pending = try Transfer.decodeJSON(data); confirmRestore = true } } catch { store.error = true }
     }.alert(store.t("restore"), isPresented: $confirmRestore) { Button(store.t("cancel"), role: .cancel) { pending = nil }; Button(store.t("restore"), role: .destructive) { if var pending { pending.settings.onboarded = true; if store.save(pending) { store.deleted = nil; refreshBudget() } }; pending = nil } } message: { Text(store.t("restoreDetail")) }

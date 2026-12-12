@@ -10,19 +10,19 @@ struct LogletDeveloper: View {
         Form {
             Section {
                 VStack(spacing: 9) {
-                    Circle().fill(store.accent.opacity(0.15)).frame(width: 84, height: 84).overlay { Text("TA").font(.title.bold()).foregroundStyle(store.accent) }
+                    DeveloperAvatar()
                     Text("Talha Ateş").font(.title2.bold())
                     Text(store.l("Independent iOS developer", "Bağımsız iOS geliştiricisi")).font(.subheadline).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity).padding(.vertical, 16)
             }
             Section(store.l("Links", "Bağlantılar")) {
-                Link(destination: URL(string: "https://github.com/2xytalha")!) { Label("GitHub · @2xytalha", systemImage: "chevron.left.forwardslash.chevron.right") }
-                Link(destination: URL(string: "https://talhaates.qd.je")!) { Label(store.l("Website", "Web sitesi"), systemImage: "globe") }
-                Link(destination: URL(string: "https://github.com/2xytalha/Loglet")!) { Label(store.l("Source code", "Kaynak kodu"), systemImage: "folder") }
-                Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { Label(store.l("Feedback and bugs", "Geri bildirim ve hatalar"), systemImage: "bubble.left.and.bubble.right") }
+                Link(destination: URL(string: "https://github.com/2xytalha")!) { MenuTile(title:"GitHub · @2xytalha",symbol:"chevron.left.forwardslash.chevron.right",color:.purple) }
+                Link(destination: URL(string: "https://talhaates.qd.je")!) { MenuTile(title:store.l("Website","Web sitesi"),symbol:"globe",color:.blue) }
+                Link(destination: URL(string: "https://github.com/2xytalha/Loglet")!) { MenuTile(title:store.l("Source code","Kaynak kodu"),symbol:"folder",color:.orange) }
+                Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { MenuTile(title:store.l("Feedback and bugs","Geri bildirim ve hatalar"),symbol:"bubble.left.and.bubble.right",color:.teal) }
             }
             Section {
-                Toggle(store.l("Debug mode", "Debug modu"), isOn: Binding(get: { store.demoMode }, set: { _ in store.toggleDemo() }))
+                Toggle(isOn:Binding(get:{store.demoMode},set:{_ in store.toggleDemo()})) { MenuTile(title:store.l("Debug mode","Debug modu"),symbol:"flask",color:.orange) }
                 if store.demoMode { Button(store.l("Regenerate demo data","Örnek verileri yenile")) { store.toggleDemo(); store.toggleDemo() }; LabeledContent(store.l("Transactions","İşlemler"),value:String(store.ledger.entries.count)) }
             } footer: { Text(store.l("Try one year of random sample transactions. Real data stays untouched. Sample changes disappear when you switch off or restart.", "Bir yıllık rastgele örnek işlemleri dene. Gerçek veriler korunur. Modu kapatınca veya uygulamayı yeniden açınca örnek değişiklikler silinir.")) }
         }.navigationTitle(store.l("Developer", "Geliştirici"))
@@ -84,13 +84,13 @@ struct SecuritySettings: View {
                 }))
             }
             Section(store.l("Notifications", "Bildirimler")) {
-                Toggle(store.l("Daily logging reminder · 20:00", "Günlük kayıt hatırlatıcısı · 20:00"), isOn: Binding(get: { reminder }, set: { v in configure(v, type: "daily") }))
+                Toggle(isOn:Binding(get:{reminder},set:{v in configure(v,type:"daily")})) { MenuTile(title:store.l("Daily logging reminder · 20:00","Günlük kayıt hatırlatıcısı · 20:00"),symbol:"bell",color:.blue) }
                 Toggle(store.l("Weekly summary","Haftalık özet"),isOn:Binding(get:{weekly},set:{v in Task { @MainActor in
                     if v { guard (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) == true else { denied = true; return }; weekly = true; store.refreshWeeklyNotification() }
                     else { weekly = false; UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers:["loglet-weekly"]) }
                 } }))
-                Toggle(store.l("Budget limit warning", "Bütçe limiti uyarısı"), isOn: Binding(get: { warnings }, set: { v in configure(v, type: "warning") }))
-                Toggle(store.l("Payment reminder · 09:00", "Ödeme hatırlatıcısı · 09:00"), isOn: Binding(get: { payment }, set: { v in configure(v, type: "payment") }))
+                Toggle(isOn:Binding(get:{warnings},set:{v in configure(v,type:"warning")})) { MenuTile(title:store.l("Budget limit warning","Bütçe limiti uyarısı"),symbol:"exclamationmark.triangle",color:.orange) }
+                Toggle(isOn:Binding(get:{payment},set:{v in configure(v,type:"payment")})) { MenuTile(title:store.l("Payment reminder · 09:00","Ödeme hatırlatıcısı · 09:00"),symbol:"calendar.badge.clock",color:.purple) }
             }
         }.navigationTitle(store.l("Security & reminders", "Güvenlik ve hatırlatmalar")).alert(store.l("Permission unavailable", "İzin kullanılamıyor"), isPresented: $denied) { Button("OK") {} }
     }
@@ -156,7 +156,7 @@ struct FinanceHub: View {
                 nav(.goals, "Savings goals", "Birikim hedefleri", "target")
                 nav(.debts, "Debts & receivables", "Borç ve alacaklar", "arrow.left.arrow.right")
                 nav(.limits, "Category budgets", "Kategori bütçeleri", "chart.pie")
-                Toggle(store.l("Carry over unused budget", "Kalan bütçeyi devret"), isOn: Binding(get: { store.ledger.options.rollover }, set: { v in store.changeExtras { $0.rollover = v } }))
+                Toggle(isOn:Binding(get:{store.ledger.options.rollover},set:{v in store.changeExtras {$0.rollover = v}})) { MenuTile(title:store.l("Carry over unused budget","Kalan bütçeyi devret"),symbol:"arrow.right.circle",color:.green) }
             }
             Section(store.l("Tools","Araçlar")) { NavigationLink { SpendingCalendar() } label: { MenuTile(title:store.l("Spending calendar","Harcama takvimi"),symbol:"calendar",color:.blue) }; NavigationLink { WishlistView() } label: { MenuTile(title:store.l("Shopping wishlist","Alışveriş istek listesi"),symbol:"cart",color:.orange) } }
         }.navigationTitle(store.l("Plan", "Plan"))

@@ -21,6 +21,7 @@ public struct Entry: Codable, Identifiable, Equatable {
     public var tags: [String]?
     public var receipt: ReceiptFile?
     public var refundOf: UUID?
+    public var location: String?
     public init(id: UUID = UUID(), amount: Decimal, category: Category, note: String = "", date: Date = Date(), kind: EntryKind = .expense, walletID: UUID? = nil, planID: UUID? = nil) { self.walletID = walletID; self.planID = planID; self.id = id; self.amount = amount; self.category = category; self.note = note; self.date = date; self.kind = kind }
 }
 public struct BudgetSettings: Codable, Equatable {
@@ -39,7 +40,7 @@ public struct Ledger: Codable, Equatable {
     public var extras: BudgetExtras? = nil
     public init() {}
     public func validated() throws -> Ledger {
-        guard version == 1, (1...31).contains(settings.cycleDay), Money.valid(settings.budget, allowZero: true), Locale.commonISOCurrencyCodes.contains(settings.currency), Set(entries.map(\.id)).count == entries.count, entries.allSatisfy({ Money.valid($0.amount) && $0.date.timeIntervalSinceReferenceDate.isFinite && $0.note.count <= 500 && ($0.receipt?.data.count ?? 0) <= 2_000_000 && ($0.tags ?? []).count <= 20 }), ["system","light","dark"].contains(settings.theme), (["system"] + ["en","tr","de","fr","es","it","pt","ru","zh-Hans","ja","ko","ar"]).contains(settings.language) else { throw LedgerError.invalid }
+        guard version == 1, (1...31).contains(settings.cycleDay), Money.valid(settings.budget, allowZero: true), Locale.commonISOCurrencyCodes.contains(settings.currency), Set(entries.map(\.id)).count == entries.count, entries.allSatisfy({ Money.valid($0.amount) && $0.date.timeIntervalSinceReferenceDate.isFinite && $0.note.count <= 500 && ($0.location?.count ?? 0) <= 120 && ($0.receipt?.data.count ?? 0) <= 2_000_000 && ($0.tags ?? []).count <= 20 }), ["system","light","dark"].contains(settings.theme), (["system"] + ["en","tr","de","fr","es","it","pt","ru","zh-Hans","ja","ko","ar"]).contains(settings.language) else { throw LedgerError.invalid }
         if let extras { guard extras.valid else { throw LedgerError.invalid } }
         return self
     }

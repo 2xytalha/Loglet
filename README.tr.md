@@ -58,3 +58,7 @@ Paket kimliği `com.talhaates.loglet` oldu. Eski uygulamadan JSON dışa aktarı
 ### 1.3.0
 
 Yenilenen ana ekran, dil yönü sıfırlama, renk adları, çevrimdışı tasarruf önerileri, istek listesi, maaş günü geri sayımı, temalar, animasyonlu sayaçlar, titreşim ayarı, hızlı işlemler, abonelik simülatörü, etkileşimli grafik, en büyük 10 harcama, yedek hatırlatması, isteğe bağlı GitHub güncelleme kontrolü ve sürüm geçmişi.
+
+### 1.4.0
+
+İsteğe bağlı işlem konumu yerel saklanır, JSON ve CSV'ye eklenir. Geliştirici fotoğrafı CI sırasında uygulamaya gömülür; çalışma sırasında ağ isteği yoktur. Fotoğrafsız yerel kaynak derlemelerinde baş harfler görünür.

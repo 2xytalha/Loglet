@@ -23,21 +23,22 @@ struct CustomCategoriesView: View {
     var body: some View {
         Form {
             Section(store.l("Custom categories","Özel kategoriler")) {
+                if (store.ledger.options.customCategories ?? []).isEmpty { Text(store.t("empty")).font(.subheadline).foregroundStyle(.secondary) }
                 ForEach(store.ledger.options.customCategories ?? []) { c in
-                    Button { editing = c.id; name = c.name; symbol = c.symbol; color = c.color } label: { Label(c.name,systemImage:c.symbol).foregroundStyle(categoryTint(c.color)) }
+                    Button { editing = c.id; name = c.name; symbol = c.symbol; color = c.color } label: { MenuTile(title:c.name,symbol:c.symbol,color:categoryTint(c.color)) }
                 }
             }
             Section(store.l("Edit category","Kategori düzenle")) {
                 TextField(store.l("Name","Ad"),text:$name)
                 Picker(store.l("Icon","Simge"),selection:$symbol) { ForEach(symbols,id:\.self) { Image(systemName:$0).tag($0) } }
-                Picker(store.l("Color","Renk"),selection:$color) { ForEach(["green","blue","purple","orange","pink","red"],id:\.self) { colorKey in Label { Text(store.colorName(colorKey)) } icon: { Image(systemName:"circle.fill").foregroundStyle(categoryTint(colorKey)) }.tag(colorKey) } }
-                Button(store.t("save")) {
+                ColorPalettePicker(title:store.l("Color","Renk"),keys:["green","blue","purple","orange","pink","red"],selection:$color,isTheme:false)
+                Button {
                     let n = String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
                     guard !n.isEmpty else { return }
                     var cat = CustomCategory(name:n,symbol:symbol,color:color); if let editing { cat.id = editing }
                     store.changeExtras { ex in var all = ex.customCategories ?? []; all.removeAll {$0.id == cat.id}; all.append(cat); ex.customCategories = all }
                     editing = nil; name = ""
-                }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                } label: { MenuTile(title:store.t("save"),symbol:"checkmark",color:store.accent) }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 if let editing {
                     Button(store.t("cancel")) { self.editing = nil; name = "" }
                     Button(store.t("delete"),role:.destructive) {
@@ -305,7 +306,7 @@ struct LogletHelp: View {
             Section(store.l("Planning","Planlama")) { Text(store.l("Recurring payments are posted when the app opens. Installments keep the original total. Mark recurring payments as subscriptions to see annual cost.","Tekrarlayan ödemeler uygulama açıldığında işlenir. Taksitler toplam tutarı korur. Yıllık maliyeti görmek için tekrarlayan ödemeyi abonelik olarak işaretle.")) }
             Section(store.l("Transactions","İşlemler")) { Text(store.l("Add tags, receipts and categories in the editor. OCR suggestions must be checked before saving. Refunds are linked income entries; expense reports show gross spending.","Düzenleyicide etiket, fiş ve kategori ekle. OCR önerilerini kaydetmeden kontrol et. İadeler bağlantılı gelir kayıtlarıdır; harcama raporları brüt harcamayı gösterir.")) }
             Section(store.l("Backups and privacy","Yedekler ve gizlilik")) { Text(store.l("JSON includes all local ledger data. CSV includes transactions only. Export JSON before changing app identifiers or reinstalling. Demo data never replaces the real ledger.","JSON tüm yerel bütçe verilerini içerir. CSV yalnızca işlemleri içerir. Paket kimliği değişiminden veya yeniden yüklemeden önce JSON dışa aktar. Demo gerçek kayıtları değiştirmez.")) }
-            Link(destination:URL(string:"https://github.com/2xytalha/Loglet/issues/new")!) { Label(store.l("Feedback and bugs","Geri bildirim ve hatalar"),systemImage:"bubble.left.and.bubble.right") }
+            Link(destination:URL(string:"https://github.com/2xytalha/Loglet/issues/new")!) { MenuTile(title:store.l("Feedback and bugs","Geri bildirim ve hatalar"),symbol:"bubble.left.and.bubble.right",color:.teal) }
         }.navigationTitle(store.l("Help and guide","Yardım ve rehber"))
     }
 }
@@ -348,16 +349,84 @@ extension Store {
         }
     }
 }
+struct MenuIcon: View {
+    let symbol: String
+    let color: Color
+    var body: some View {
+        Image(systemName:symbol).font(.system(size:16,weight:.semibold))
+            .foregroundStyle(color).frame(width:36,height:36)
+            .background(color.opacity(0.14),in:RoundedRectangle(cornerRadius:11))
+            .accessibilityHidden(true)
+    }
+}
 struct MenuTile: View {
     let title: String
     let symbol: String
     let color: Color
+    var destructive = false
     var body: some View {
         HStack(spacing:12) {
-            Image(systemName:symbol).font(.system(size:15,weight:.semibold)).foregroundStyle(color).frame(width:34,height:34).background(color.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
-            Text(title).foregroundStyle(.primary).font(.subheadline.weight(.medium))
+            MenuIcon(symbol:symbol,color:color)
+            Text(title).font(.body).foregroundStyle(destructive ? Color.red : Color.primary)
             Spacer(minLength:0)
-        }.padding(.vertical,3).accessibilityElement(children:.combine)
+        }.padding(.vertical,3).contentShape(Rectangle()).accessibilityElement(children:.combine)
+    }
+}
+struct ColorPalettePicker: View {
+    @EnvironmentObject var store: Store
+    let title: String
+    let keys: [String]
+    @Binding var selection: String
+    let isTheme: Bool
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack { Text(title).font(.body); Spacer(); Text(store.colorName(selection)).font(.subheadline).foregroundStyle(.secondary) }
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:82),spacing:8)],spacing:8) {
+                ForEach(keys,id:\.self) { key in
+                    let swatch = isTheme ? themeColors(key).accent : categoryTint(key)
+                    let selected = selection == key
+                    Button {
+                        selection = key; store.selectionFeedback()
+                    } label: {
+                        VStack(spacing:7) {
+                            Circle().fill(isTheme ? AnyShapeStyle(LinearGradient(colors:[themeColors(key).start,themeColors(key).end],startPoint:.topLeading,endPoint:.bottomTrailing)) : AnyShapeStyle(swatch)).frame(width:28,height:28)
+                                .overlay { if selected { Image(systemName:"checkmark").font(.system(size:12,weight:.bold)).foregroundStyle(.white).shadow(color:.black.opacity(0.5),radius:1) } }
+                            Text(store.colorName(key)).font(.caption).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center)
+                        }.frame(maxWidth:.infinity,minHeight:65)
+                            .background(Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:12))
+                            .overlay { RoundedRectangle(cornerRadius:12).strokeBorder(selected ? swatch : Color.secondary.opacity(0.12),lineWidth:selected ? 2 : 1) }
+                    }.buttonStyle(.plain).accessibilityLabel(store.colorName(key)).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }.padding(.vertical,6)
+    }
+}
+struct DemoNotice: ViewModifier {
+    @EnvironmentObject var store: Store
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge:.bottom,spacing:0) {
+            if store.demoMode {
+                HStack(spacing:6) {
+                    Image(systemName:"flask.fill")
+                    Text(store.l("DEMO · Sample data","DEMO · Örnek veri")).fontWeight(.semibold)
+                }.font(.caption2).foregroundStyle(.orange).frame(maxWidth:.infinity).padding(.vertical,7)
+                 .background(Color(uiColor:.secondarySystemGroupedBackground))
+                 .overlay(alignment:.top) { Divider() }
+            }
+        }
+    }
+}
+struct DeveloperAvatar: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        ZStack {
+            Circle().fill(store.accent.opacity(0.15))
+            if let photo = UIImage(named:"DeveloperAvatar") {
+                Image(uiImage:photo).resizable().scaledToFill()
+            } else {
+                Text("TA").font(.title.bold()).foregroundStyle(store.accent)
+            }
+        }.frame(width:92,height:92).clipShape(Circle()).overlay { Circle().strokeBorder(store.accent.opacity(0.25),lineWidth:2) }.accessibilityHidden(true)
     }
 }
 struct BudgetHero: View {
@@ -518,10 +587,13 @@ struct WishlistView: View {
     var value: Decimal? {Money.parse(price,locale:store.locale)}
     var body: some View {
         let s = Summary(ledger:store.ledger)
+        let total = items.filter {!$0.purchased}.reduce(Decimal.zero) {$0+$1.price}
         List {
             Section {
                 LabeledContent(store.l("Wishlist total","İstek listesi toplamı"),value:store.money(items.filter {!$0.purchased}.reduce(0) {$0+$1.price}))
                 LabeledContent(store.t("remaining"),value:store.money(s.available))
+                LabeledContent(store.l("Remaining after wishlist","İstek listesi sonrası kalan"),value:store.money(s.available-total)).foregroundStyle(s.available >= total ? Color.primary : Color.red)
+                if total > 0 { ProgressView(value:min(1,max(0,NSDecimalNumber(decimal:max(0,s.available)/total).doubleValue))).tint(store.accent) }
             }
             Section(store.l("Shopping wishlist","Alışveriş istek listesi")) {
                 ForEach(items) { item in
@@ -564,12 +636,17 @@ struct SubscriptionSimulator: View {
     var plans: [PaymentPlan] {store.ledger.options.plans.filter {$0.subscription == true && $0.kind == .expense && $0.remaining != 0}}
     var body: some View {
         let saving = plans.filter {chosen.contains($0.id)}.reduce(Decimal.zero) {$0+store.ledger.subscriptionAnnual($1)}
+        let annual = plans.reduce(Decimal.zero) {$0+store.ledger.subscriptionAnnual($1)}
         List {
             Section {
                 LabeledContent(store.l("Annual savings","Yıllık tasarruf"),value:store.money(saving)).font(.headline).foregroundStyle(store.accent)
                 LabeledContent(store.l("Monthly equivalent","Aylık karşılığı"),value:store.money(saving/12))
+                LabeledContent(store.l("Annual cost after cancellation","İptal sonrası yıllık maliyet"),value:store.money(annual-saving))
+                if annual > 0 { ProgressView(value:min(1,max(0,NSDecimalNumber(decimal:saving/annual).doubleValue))).tint(store.accent) }
             }
             Section(store.l("Select subscriptions to simulate","Simüle edilecek abonelikleri seç")) {
+                if plans.isEmpty { Text(store.t("empty")).foregroundStyle(.secondary) }
+                else { Button { chosen = chosen.count == plans.count ? [] : Set(plans.map(\.id)) } label: { MenuTile(title:chosen.count == plans.count ? store.l("Clear selection","Seçimi temizle") : store.l("Select all","Tümünü seç"),symbol:"checklist",color:.purple) } }
                 ForEach(plans) { p in
                     Toggle(isOn:Binding(get:{chosen.contains(p.id)},set:{v in if v {chosen.insert(p.id)} else {chosen.remove(p.id)}; store.selectionFeedback()})) {
                         VStack(alignment:.leading) {Text(p.name); Text(store.money(store.ledger.subscriptionAnnual(p)) + " / " + store.l("Year","Yıl")).font(.caption).foregroundStyle(.secondary)}
@@ -636,7 +713,7 @@ struct UpdatesView: View {
     var body: some View {
         Form {
             LabeledContent(store.l("Installed version","Yüklü sürüm"),value:current)
-            Button {Task {await check()}} label: { HStack {Label(store.l("Check for updates","Güncelleme kontrolü"),systemImage:"arrow.triangle.2.circlepath"); Spacer(); if checking {ProgressView()} } }.disabled(checking)
+            Button {Task {await check()}} label: { HStack {MenuTile(title:store.l("Check for updates","Güncelleme kontrolü"),symbol:"arrow.triangle.2.circlepath",color:.blue); if checking {ProgressView()} } }.disabled(checking)
             if let latest {
                 LabeledContent(store.l("Latest version","Son sürüm"),value:latest.tag_name)
                 Text(newer ? store.l("Update available","Güncelleme mevcut"):store.l("You are up to date","Güncel sürümdesin")).foregroundStyle(newer ? store.accent:.secondary)
@@ -662,6 +739,7 @@ struct VersionHistory: View {
     @EnvironmentObject var store: Store
     var body: some View {
         List {
+            Section("1.4.0") { MenuTile(title:store.l("Color palettes and unified menus","Renk paletleri ve tutarlı menüler"),symbol:"paintpalette",color:.purple); Text(store.l("New onboarding, transaction places, wishlist and subscription improvements.","Yeni ilk kurulum, işlem konumları, istek listesi ve abonelik iyileştirmeleri.")) }
             Section("1.3.0") {
                 Label(store.l("New dashboard and grouped menus","Yeni ana ekran ve gruplandırılmış menüler"),systemImage:"sparkles")
                 Text(store.l("Language direction, named colors, themes, quick entries and haptics.","Dil yönü, renk adları, temalar, hızlı işlemler ve titreşimler."))
@@ -671,7 +749,7 @@ struct VersionHistory: View {
             Section("1.2.0") {Text(store.l("Receipts, OCR, categories, tags, favorites, refunds, reports and local backups.","Fişler, OCR, kategoriler, etiketler, favoriler, iadeler, raporlar ve yerel yedekler."))}
             Section("1.1.0") {Text(store.l("Recurring transactions, installments, wallets, goals, security and demo mode.","Tekrarlayan işlemler, taksitler, cüzdanlar, hedefler, güvenlik ve demo modu."))}
             Section("1.0.0") {Text(store.l("First release: manual budget and transaction tracking.","İlk sürüm: manuel bütçe ve işlem takibi."))}
-            Link(store.l("All releases","Tüm sürümler"),destination:URL(string:"https://github.com/2xytalha/Loglet/releases")!)
+            Link(destination:URL(string:"https://github.com/2xytalha/Loglet/releases")!) { MenuTile(title:store.l("All releases","Tüm sürümler"),symbol:"arrow.up.right.square",color:.blue) }
         }.navigationTitle(store.l("Version history","Sürüm geçmişi"))
     }
 }

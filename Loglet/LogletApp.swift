@@ -99,30 +99,73 @@ struct RootView: View {
     var body: some View {
         Group { if store.ledger.settings.onboarded {
             TabView {
-                NavigationStack { Dashboard(hidden: $hidden, add: { editor = EntryDraft() }, edit: { editor = EntryDraft(entry: $0) }, quick: { editor = EntryDraft(entry: $0, isCopy: true) }) }.tabItem { Label(store.t("home"), systemImage: "house") }
-                NavigationStack { History(edit: { editor = EntryDraft(entry: $0) }, add: { editor = EntryDraft() }, hidden: hidden) }.tabItem { Label(store.t("history"), systemImage: "list.bullet.rectangle") }
-                NavigationStack { Reports(hidden: hidden) }.tabItem { Label(store.t("reports"), systemImage: "chart.bar.xaxis") }
-                NavigationStack { FinanceHub() }.tabItem { Label(store.l("Plan", "Plan"), systemImage: "wallet.bifold") }
-                NavigationStack { SettingsView() }.tabItem { Label(store.t("settings"), systemImage: "gearshape") }
-            }.safeAreaInset(edge: .top) { if store.demoMode { Text(store.l("DEMO · Sample data", "DEMO · Örnek veri")).font(.caption.bold()).frame(maxWidth: .infinity).padding(6).background(.orange.opacity(0.15)) } }.safeAreaInset(edge: .bottom) { if store.deleted != nil { HStack { Text(store.t("deleted")); Spacer(); Button(store.t("undo")) { store.undo() }.fontWeight(.semibold); Button { store.deleted = nil } label: { Image(systemName: "xmark").padding(6) }.accessibilityLabel(store.t("close")) }.font(.subheadline).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal) } }
+                NavigationStack { Dashboard(hidden: $hidden, add: { editor = EntryDraft() }, edit: { editor = EntryDraft(entry: $0) }, quick: { editor = EntryDraft(entry: $0, isCopy: true) }).modifier(DemoNotice()) }.tabItem { Label(store.t("home"), systemImage: "house") }
+                NavigationStack { History(edit: { editor = EntryDraft(entry: $0) }, add: { editor = EntryDraft() }, hidden: hidden).modifier(DemoNotice()) }.tabItem { Label(store.t("history"), systemImage: "list.bullet.rectangle") }
+                NavigationStack { Reports(hidden: hidden).modifier(DemoNotice()) }.tabItem { Label(store.t("reports"), systemImage: "chart.bar.xaxis") }
+                NavigationStack { FinanceHub().modifier(DemoNotice()) }.tabItem { Label(store.l("Plan", "Plan"), systemImage: "wallet.bifold") }
+                NavigationStack { SettingsView().modifier(DemoNotice()) }.tabItem { Label(store.t("settings"), systemImage: "gearshape") }
+            }.safeAreaInset(edge: .bottom) { if store.deleted != nil { HStack { Text(store.t("deleted")); Spacer(); Button(store.t("undo")) { store.undo() }.fontWeight(.semibold); Button { store.deleted = nil } label: { Image(systemName: "xmark").padding(6) }.accessibilityLabel(store.t("close")) }.font(.subheadline).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal) } }
             .sheet(item: $editor) { EntryEditor(draft: $0).environment(\.locale,store.locale).environment(\.layoutDirection,store.direction) }
         } else { Onboarding() } }.onAppear { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() }.onChange(of: phase) { _, value in if value == .active { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() } }
     }
 }
 struct Onboarding: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var amount = ""
+    @State private var step = 0
+    @State private var appeared = false
     @FocusState private var focused: Bool
-    var body: some View { ScrollView { VStack(alignment: .leading, spacing: 24) {
-        Image("BrandMark").resizable().frame(width: 76, height: 76).clipShape(RoundedRectangle(cornerRadius: 23)).accessibilityHidden(true)
-        Text("Loglet").font(.system(size: 48, weight: .heavy, design: .rounded)).accessibilityAddTraits(.isHeader)
-        Text(store.t("welcome")).font(.title2.weight(.medium))
-        Text(store.t("welcomeDetail")).foregroundStyle(.secondary)
-        VStack(alignment: .leading, spacing: 10) { Text(store.t("monthlyBudget")).font(.headline); HStack { Text(store.ledger.settings.currency).font(.headline).foregroundStyle(.secondary); TextField("0", text: $amount).keyboardType(.decimalPad).font(.system(size: 42, weight: .semibold, design: .rounded)).focused($focused).accessibilityLabel(store.t("monthlyBudget")) }.padding().background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18)) }
-        Button { if let value = Money.parse(amount, locale: store.locale) { store.settings { $0.budget = value; $0.onboarded = true }; focused = false } } label: { Label(store.t("start"), systemImage: "arrow.forward").frame(maxWidth: .infinity).padding(7) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(Money.parse(amount, locale: store.locale) == nil)
-        Text(store.t("privateNote")).font(.footnote).foregroundStyle(.secondary)
-    }.padding(28).padding(.top, 24) }.scrollDismissesKeyboard(.interactively) }
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:24) {
+                HStack {
+                    Image("BrandMark").resizable().frame(width:52,height:52).clipShape(RoundedRectangle(cornerRadius:15)).accessibilityHidden(true)
+                    Text("Loglet").font(.title2.bold())
+                    Spacer()
+                    Text("\(step+1) / 2").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                ProgressView(value:Double(step+1),total:2).tint(store.accent)
+                if step == 0 {
+                    VStack(alignment:.leading,spacing:16) {
+                        Image(systemName:"wallet.bifold.fill").font(.system(size:44,weight:.medium)).foregroundStyle(.white)
+                        Text(store.t("welcome")).font(.largeTitle.bold()).foregroundStyle(.white)
+                        Text(store.t("welcomeDetail")).font(.body).foregroundStyle(.white.opacity(0.86))
+                    }.padding(24).frame(maxWidth:.infinity,alignment:.leading).background(LinearGradient(colors:[themeColors(store.ledger.options.accent).start,themeColors(store.ledger.options.accent).end],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:26))
+                    VStack(spacing:14) {
+                        MenuTile(title:store.t("addExpense"),symbol:"plus.circle.fill",color:.orange)
+                        MenuTile(title:store.t("reports"),symbol:"chart.bar.xaxis",color:.purple)
+                        MenuTile(title:store.t("privateNote"),symbol:"lock.shield",color:.teal)
+                    }.padding(18).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:22))
+                    Button { advance(1) } label: { Label(store.t("continue"),systemImage:"arrow.forward").frame(maxWidth:.infinity).padding(8) }.modifier(NativeActionStyle()).controlSize(.large)
+                } else {
+                    VStack(alignment:.leading,spacing:14) {
+                        Text(store.t("monthlyBudget")).font(.largeTitle.bold())
+                        Text(store.l("Set a starting budget. You can change it anytime.","Başlangıç bütçeni belirle. Dilediğin zaman değiştirebilirsin.")).foregroundStyle(.secondary)
+                        HStack {
+                            Text(store.ledger.settings.currency).font(.headline).foregroundStyle(.secondary)
+                            TextField("0",text:$amount).keyboardType(.decimalPad).font(.system(size:42,weight:.semibold,design:.rounded)).minimumScaleFactor(0.5).focused($focused).accessibilityLabel(store.t("monthlyBudget"))
+                        }.padding(20).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:20))
+                        Picker(selection:Binding(get:{store.ledger.settings.cycleDay},set:{v in store.settings {$0.cycleDay = v}})) {
+                            ForEach(1...31,id:\.self) { day in Text(day.formatted(.number.locale(store.locale))).tag(day) }
+                        } label: { MenuTile(title:store.t("cycleDay"),symbol:"calendar",color:.blue) }
+                        .padding(12).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:16))
+                        Button {
+                            guard let value = Money.parse(amount,locale:store.locale) else {return}
+                            var next = store.ledger; next.settings.budget = value; next.settings.onboarded = true
+                            if store.save(next) { focused = false; store.successFeedback() }
+                        } label: { Label(store.t("start"),systemImage:"arrow.forward").frame(maxWidth:.infinity).padding(8) }.modifier(NativeActionStyle()).controlSize(.large).disabled(Money.parse(amount,locale:store.locale) == nil)
+                        Button(store.t("previous")) { focused = false; advance(0) }.frame(maxWidth:.infinity)
+                    }
+                }
+            }.padding(24).padding(.top,12).frame(maxWidth:560).frame(maxWidth:.infinity)
+            .opacity(appeared ? 1 : 0).offset(y:appeared ? 0 : 10)
+        }.background(Color(uiColor:.systemGroupedBackground)).scrollDismissesKeyboard(.interactively)
+        .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration:0.35)) { appeared = true } }
+    }
+    func advance(_ target:Int) { withAnimation(reduceMotion ? nil : .easeInOut(duration:0.25)) { step = target }; store.selectionFeedback() }
 }
+
 struct Dashboard: View {
     @EnvironmentObject var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -168,7 +211,7 @@ struct EmptyLedger: View { @EnvironmentObject var store: Store; let add: () -> V
 struct EntryRow: View {
     @EnvironmentObject var store: Store
     let entry: Entry; let hidden: Bool
-    var body: some View { HStack(spacing: 12) { let color = entry.kind == .income ? Palette.accent : (store.customCategory(entry).map { categoryTint($0.color) } ?? Palette.color(entry.category)); Image(systemName: entry.kind == .income ? "arrow.down.left" : (store.customCategory(entry)?.symbol ?? entry.category.symbol)).font(.system(size: 18, weight: .medium)).foregroundStyle(color).frame(width: 44, height: 44).background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14)); VStack(alignment: .leading, spacing: 4) { Text(entry.note.isEmpty ? (entry.kind == .income ? store.t("income") : store.categoryName(entry)) : entry.note).font(.subheadline.weight(.semibold)).lineLimit(1); Text((entry.kind == .income ? store.t("income") : store.categoryName(entry)) + " · " + store.date(entry.date) + ((entry.tags ?? []).isEmpty ? "" : " · " + (entry.tags ?? []).joined(separator:", "))).font(.caption).foregroundStyle(.secondary) }; Spacer(); Text(hidden ? "••••" : (entry.kind == .income ? "+" : "−") + store.money(entry.amount)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(entry.kind == .income ? Color.green : Color.primary).minimumScaleFactor(0.6).lineLimit(1) }.padding(.vertical, 9).contentShape(Rectangle()).accessibilityElement(children: .combine) }
+    var body: some View { HStack(spacing: 12) { let color = entry.kind == .income ? Palette.accent : (store.customCategory(entry).map { categoryTint($0.color) } ?? Palette.color(entry.category)); Image(systemName: entry.kind == .income ? "arrow.down.left" : (store.customCategory(entry)?.symbol ?? entry.category.symbol)).font(.system(size: 18, weight: .medium)).foregroundStyle(color).frame(width: 44, height: 44).background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14)); VStack(alignment: .leading, spacing: 4) { Text(entry.note.isEmpty ? (entry.kind == .income ? store.t("income") : store.categoryName(entry)) : entry.note).font(.subheadline.weight(.semibold)).lineLimit(1); Text((entry.kind == .income ? store.t("income") : store.categoryName(entry)) + " · " + store.date(entry.date) + ((entry.tags ?? []).isEmpty ? "" : " · " + (entry.tags ?? []).joined(separator:", "))).font(.caption).foregroundStyle(.secondary); if let place = entry.location, !place.isEmpty { Label(place,systemImage:"mappin.and.ellipse").font(.caption).foregroundStyle(.secondary).lineLimit(1) } }; Spacer(); Text(hidden ? "••••" : (entry.kind == .income ? "+" : "−") + store.money(entry.amount)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(entry.kind == .income ? Color.green : Color.primary).minimumScaleFactor(0.6).lineLimit(1) }.padding(.vertical, 9).contentShape(Rectangle()).accessibilityElement(children: .combine) }
 }
 struct History: View {
     @EnvironmentObject var store: Store
@@ -176,7 +219,7 @@ struct History: View {
     @State private var search = ""
     @State private var filter = "all"
     @State private var bulk = false
-    var entries: [Entry] { store.ledger.entries.filter { e in (filter == "all" || e.kind.rawValue == filter) && (search.isEmpty || e.note.localizedCaseInsensitiveContains(search) || store.categoryName(e).localizedCaseInsensitiveContains(search) || (e.tags ?? []).contains { $0.localizedCaseInsensitiveContains(search) }) }.sorted { $0.date > $1.date } }
+    var entries: [Entry] { store.ledger.entries.filter { e in (filter == "all" || e.kind.rawValue == filter) && (search.isEmpty || e.note.localizedCaseInsensitiveContains(search) || (e.location ?? "").localizedCaseInsensitiveContains(search) || store.categoryName(e).localizedCaseInsensitiveContains(search) || (e.tags ?? []).contains { $0.localizedCaseInsensitiveContains(search) }) }.sorted { $0.date > $1.date } }
     var body: some View { List { Section { Picker(store.t("filter"), selection: $filter) { ForEach(["all","expense","income"], id: \.self) { Text(store.t($0)).tag($0) } }.pickerStyle(.segmented).listRowBackground(Color.clear) }; if entries.isEmpty { Section { EmptyLedger(add: add).listRowBackground(Color.clear) } } else { ForEach(entries) { e in Button { edit(e) } label: { EntryRow(entry: e, hidden: hidden) }.buttonStyle(.plain).swipeActions { Button(role: .destructive) { store.remove(e) } label: { Label(store.t("delete"), systemImage: "trash") } } } } }.navigationTitle(store.t("history")).searchable(text: $search, prompt: store.t("search")).toolbar { ToolbarItem(placement: .topBarTrailing) { Button(action: add) { Image(systemName: "plus") }.accessibilityLabel(store.t("addExpense")) }; ToolbarItem(placement: .topBarLeading) { Button { bulk = true } label: { Image(systemName:"checklist") } } }.sheet(isPresented:$bulk) { BulkEntries(entries:entries) } }
 }
 struct Reports: View {

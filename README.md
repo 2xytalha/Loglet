@@ -58,3 +58,7 @@ The bundle identifier is now `com.talhaates.loglet`. Export JSON from the old ap
 ### 1.3.0
 
 Redesigned dashboard, language direction reset, named category colors, offline savings insights, wishlist, budget/payday countdown, themes, reduced-motion-aware counters, haptics switch, quick entries, subscription savings simulation, interactive daily chart, top ten expenses, local backup reminders, manual GitHub update check and release history. The update check is opt-in and sends no financial data.
+
+### 1.4.0
+
+Optional transaction places are stored locally and included in JSON and CSV. The developer avatar is bundled by CI (no runtime network request). Source builds without the avatar show initials.
