@@ -162,7 +162,29 @@ struct FinanceHub: View {
         }.navigationTitle(store.l("Plan", "Plan"))
     }
     func nav(_ kind: PlanScreen, _ en: String, _ tr: String, _ icon: String) -> some View {
-        NavigationLink { PlanList(kind: kind, title: store.l(en,tr)) } label: { MenuTile(title:store.l(en,tr),symbol:icon,color:store.accent) }
+        NavigationLink { PlanList(kind: kind, title: store.l(en,tr)) } label: { MenuTile(title:store.l(en,tr),symbol:icon,color:kind.tone) }
+    }
+}
+extension PlanScreen {
+    var symbol: String {
+        switch self {
+        case .recurring: return "repeat"
+        case .installments: return "creditcard"
+        case .wallets: return "wallet.bifold"
+        case .goals: return "target"
+        case .debts: return "arrow.left.arrow.right"
+        case .limits: return "chart.pie"
+        }
+    }
+    var tone: Color {
+        switch self {
+        case .recurring: return .blue
+        case .installments: return .purple
+        case .wallets: return .teal
+        case .goals: return .green
+        case .debts: return .orange
+        case .limits: return .indigo
+        }
     }
 }
 struct PlanList: View {
@@ -170,37 +192,96 @@ struct PlanList: View {
     let kind: PlanScreen
     let title: String
     @State private var draft: PlanDraft?
+    var plans: [PaymentPlan] { store.ledger.options.plans.filter { ($0.installmentCount != nil) == (kind == .installments) } }
+    var count: Int {
+        let ex = store.ledger.options
+        switch kind { case .wallets: return ex.wallets.count; case .goals: return ex.goals.count; case .debts: return ex.debts.count; case .limits: return ex.limits.count; default: return plans.count }
+    }
+    var headlineValue: Decimal {
+        let ex = store.ledger.options
+        switch kind {
+        case .wallets: return ex.wallets.reduce(0) { $0 + store.ledger.balance($1) }
+        case .goals: return ex.goals.reduce(0) { $0 + $1.saved }
+        case .debts: return ex.debts.filter {!$0.receivable}.reduce(0) {$0 + $1.total - $1.paid}
+        case .limits: return ex.limits.values.reduce(0,+)
+        case .recurring: return plans.filter {$0.remaining != 0 && $0.kind == .expense}.reduce(0) {$0 + store.ledger.subscriptionAnnual($1)/12}
+        case .installments: return plans.filter {$0.remaining != 0}.reduce(0) {$0 + $1.amount}
+        }
+    }
+    var metricTitle: String {
+        switch kind {
+        case .wallets: return store.l("Total","Toplam")
+        case .goals: return store.l("Saved so far","Biriken tutar")
+        case .debts: return store.l("Payable","Borç")
+        case .limits: return store.l("Total","Toplam")
+        default: return store.l("Monthly equivalent","Aylık karşılığı")
+        }
+    }
     var body: some View {
         List {
-            switch kind {
-            case .wallets:
-                ForEach(store.ledger.options.wallets) { w in
-                    Button { draft = PlanDraft(kind: kind, wallet: w) } label: { row(w.name, store.money(store.ledger.balance(w))) }.buttonStyle(.plain)
+            Section {
+                DetailHero(title:metricTitle,value:store.money(headlineValue),symbol:kind.symbol,color:kind.tone,subtitle:title)
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
+            Section(title) {
+                if count == 0 && kind != .limits {
+                    DetailEmpty(symbol:kind.symbol,title:store.t("empty"),color:kind.tone)
+                    Button { draft = PlanDraft(kind:kind) } label: { MenuTile(title:store.l("Add","Ekle"),symbol:"plus.circle.fill",color:kind.tone) }
                 }
-            case .goals:
-                ForEach(store.ledger.options.goals) { g in
-                    Button { draft = PlanDraft(kind: kind, goal: g) } label: { VStack(alignment: .leading) { row(g.name, store.money(g.saved) + " / " + store.money(g.target)); ProgressView(value: NSDecimalNumber(decimal:g.saved/g.target).doubleValue) } }.buttonStyle(.plain)
-                }
-            case .debts:
-                ForEach(store.ledger.options.debts) { d in
-                    Button { draft = PlanDraft(kind: kind, debt: d) } label: { VStack(alignment: .leading) { row(d.name, store.money(d.total-d.paid)); Text(d.receivable ? store.l("Receivable", "Alacak") : store.l("Payable", "Borç")).font(.caption).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-                }
-            case .recurring, .installments:
-                ForEach(store.ledger.options.plans.filter { ($0.installmentCount != nil) == (kind == .installments) }) { p in
-                    Button { draft = PlanDraft(kind: kind, plan: p) } label: { VStack(alignment: .leading) { row(p.name, store.money(p.amount)); Text(p.remaining == 0 ? store.l("Completed", "Tamamlandı") : store.date(p.next) + (p.remaining.map { " · \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary) } }.buttonStyle(.plain)
-                }
-            case .limits:
-                ForEach(Category.allCases) { c in
-                    Button { draft = PlanDraft(kind: kind, category: c, limit: store.ledger.options.limits[c.rawValue]) } label: {
-                        let spent = Summary(ledger: store.ledger).total(c)
-                        let limit = store.ledger.options.limits[c.rawValue]
-                        VStack(alignment: .leading) { row(store.t(c.rawValue), limit.map { store.money(spent) + " / " + store.money($0) } ?? store.l("No limit", "Limit yok")); if let limit { ProgressView(value: min(1,NSDecimalNumber(decimal:spent/limit).doubleValue)).tint(spent > limit ? .red : store.accent) } }
-                    }.buttonStyle(.plain)
+                switch kind {
+                case .wallets:
+                    ForEach(store.ledger.options.wallets) { w in
+                        Button { draft = PlanDraft(kind:kind,wallet:w) } label: {
+                            DetailRow(title:w.name,value:store.money(store.ledger.balance(w)),symbol:kind.symbol,color:kind.tone,subtitle:store.l("Opening balance","Başlangıç bakiyesi") + " · " + store.money(w.opening))
+                        }.buttonStyle(.plain)
+                    }
+                case .goals:
+                    ForEach(store.ledger.options.goals) { g in
+                        Button { draft = PlanDraft(kind:kind,goal:g) } label: {
+                            VStack(spacing:10) {
+                                DetailRow(title:g.name,value:store.money(g.saved),symbol:kind.symbol,color:kind.tone,subtitle:store.money(g.target))
+                                ProgressView(value:ratio(g.saved,g.target)).tint(kind.tone)
+                            }.padding(.vertical,4)
+                        }.buttonStyle(.plain)
+                    }
+                case .debts:
+                    ForEach(store.ledger.options.debts) { d in
+                        Button { draft = PlanDraft(kind:kind,debt:d) } label: {
+                            VStack(spacing:10) {
+                                DetailRow(title:d.name,value:store.money(d.total-d.paid),symbol:d.receivable ? "arrow.down.left" : "arrow.up.right",color:d.receivable ? .green : .orange,subtitle:d.receivable ? store.l("Receivable","Alacak") : store.l("Payable","Borç"))
+                                ProgressView(value:ratio(d.paid,d.total)).tint(d.receivable ? .green : .orange)
+                            }.padding(.vertical,4)
+                        }.buttonStyle(.plain)
+                    }
+                case .recurring, .installments:
+                    ForEach(plans) { p in
+                        Button { draft = PlanDraft(kind:kind,plan:p) } label: {
+                            VStack(spacing:10) {
+                                DetailRow(title:p.name,value:store.money(p.amount),symbol:kind == .installments ? "creditcard" : p.category.symbol,color:kind.tone,subtitle:p.remaining == 0 ? store.l("Completed","Tamamlandı") : store.date(p.next))
+                                if let total = p.installmentCount, let left = p.remaining, total > 0 {
+                                    HStack { ProgressView(value:Double(max(0,total-left))/Double(total)).tint(kind.tone); Text("\(total-left)/\(total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                                }
+                            }.padding(.vertical,4)
+                        }.buttonStyle(.plain)
+                    }
+                case .limits:
+                    ForEach(Category.allCases) { c in
+                        Button { draft = PlanDraft(kind:kind,category:c,limit:store.ledger.options.limits[c.rawValue]) } label: {
+                            let spent = Summary(ledger:store.ledger).total(c)
+                            let limit = store.ledger.options.limits[c.rawValue]
+                            VStack(spacing:10) {
+                                DetailRow(title:store.t(c.rawValue),value:store.money(spent),symbol:c.symbol,color:Palette.color(c),subtitle:limit.map {store.money($0)} ?? store.l("No limit","Limit yok"))
+                                if let limit { ProgressView(value:ratio(spent,limit)).tint(spent > limit ? .red : Palette.color(c)) }
+                            }.padding(.vertical,4)
+                        }.buttonStyle(.plain)
+                    }
                 }
             }
-        }.navigationTitle(title).toolbar { if kind != .limits { ToolbarItem(placement: .topBarTrailing) { Button { draft = PlanDraft(kind: kind) } label: { Image(systemName: "plus") }.accessibilityLabel(store.l("Add", "Ekle")) } } }.sheet(item: $draft) { PlanEditor(draft: $0) }
+        }.listStyle(.insetGrouped).navigationTitle(title)
+         .toolbar { if kind != .limits { ToolbarItem(placement:.topBarTrailing) { Button { draft = PlanDraft(kind:kind) } label: { Image(systemName:"plus") }.accessibilityLabel(store.l("Add","Ekle")) } } }
+         .sheet(item:$draft) { PlanEditor(draft:$0) }
     }
-    func row(_ title: String, _ value: String) -> some View { HStack { Text(title).fontWeight(.medium); Spacer(); Text(value).foregroundStyle(.secondary).monospacedDigit() } }
+    func ratio(_ n:Decimal,_ d:Decimal) -> Double { d > 0 ? min(1,max(0,NSDecimalNumber(decimal:n/d).doubleValue)) : 0 }
 }
 struct PlanDraft: Identifiable {
     var id = UUID()
@@ -241,13 +322,17 @@ struct PlanEditor: View {
     }
     var body: some View {
         NavigationStack { Form {
+            Section { DetailHero(title:store.l(existing ? "Edit" : "Add",existing ? "Düzenle" : "Ekle"),value:value.map {store.money($0)} ?? store.money(0),symbol:draft.kind.symbol,color:draft.kind.tone,subtitle:draft.kind == .limits ? store.t(category.rawValue) : name).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+            Section {
             if draft.kind != .limits { TextField(store.l("Name", "Ad"), text: $name).onChange(of: name) { _, v in name = String(v.prefix(100)) } }
             if draft.kind == .limits { Text(store.t(category.rawValue)) }
             TextField(draft.kind == .wallets ? store.l("Opening balance", "Başlangıç bakiyesi") : store.l("Amount", "Tutar"), text: $amount).keyboardType(.decimalPad).disabled(draft.kind == .installments && draft.plan != nil)
             if draft.kind == .wallets { Toggle(store.l("Negative opening balance", "Negatif başlangıç bakiyesi"), isOn: $negative) }
             if draft.kind == .goals || draft.kind == .debts { TextField(draft.kind == .goals ? store.l("Saved so far", "Biriken tutar") : store.l("Paid so far", "Ödenen tutar"), text: $progress).keyboardType(.decimalPad) }
             if draft.kind == .debts { Toggle(store.l("Money owed to me", "Bana ödenecek alacak"), isOn: $receivable) }
+            }
             if draft.kind == .recurring || draft.kind == .installments {
+                Section(store.l("Payments","Ödemeler")) {
                 if draft.kind == .recurring {
                     Toggle(store.l("Subscription","Abonelik"),isOn:$subscription)
                     Picker(store.t("type"), selection: $entryKind) { Text(store.t("expense")).tag(EntryKind.expense); Text(store.t("income")).tag(EntryKind.income) }
@@ -256,8 +341,9 @@ struct PlanEditor: View {
                 if entryKind == .expense { Picker(store.t("categories"), selection: $category) { ForEach(Category.allCases) { c in Text(store.t(c.rawValue)).tag(c) } } }
                 Picker(store.l("Wallet", "Cüzdan"), selection: $wallet) { Text(store.l("Unassigned", "Atanmamış")).tag(UUID?.none); ForEach(store.ledger.options.wallets) { w in Text(w.name).tag(Optional(w.id)) } }
                 DatePicker(store.l("Next payment", "Sonraki ödeme"), selection: $date, displayedComponents: .date)
+                }
             }
-            if existing { Button(store.t("delete"), role: .destructive) { confirm = true } }
+            if existing { Section { Button(role:.destructive) { confirm = true } label: { MenuTile(title:store.t("delete"),symbol:"trash",color:.red,destructive:true) } } }
         }.navigationTitle(store.l(existing ? "Edit" : "Add", existing ? "Düzenle" : "Ekle")).toolbar {
             ToolbarItem(placement: .cancellationAction) { Button(store.t("cancel")) { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button(store.t("save")) { save() }.disabled(!valid) }
@@ -304,12 +390,12 @@ struct SpendingCalendar: View {
     @State private var date = Date()
     var body: some View {
         List {
-            DatePicker(store.t("date"), selection: $date, displayedComponents: .date).datePickerStyle(.graphical)
+            Section { DatePicker(store.t("date"), selection: $date, displayedComponents: .date).datePickerStyle(.graphical).tint(store.accent) }
             let entries = store.ledger.entries.filter { Calendar.current.isDate($0.date, inSameDayAs: date) }
             Section(store.date(date)) {
-                LabeledContent(store.t("spent"), value: store.money(entries.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amount }))
+                DetailRow(title:store.t("spent"),value:store.money(entries.filter {$0.kind == .expense}.reduce(0) {$0+$1.amount}),symbol:"calendar",color:.blue)
                 ForEach(entries.sorted { $0.date > $1.date }) { EntryRow(entry: $0, hidden: false) }
-                if entries.isEmpty { Text(store.t("empty")).foregroundStyle(.secondary) }
+                if entries.isEmpty { DetailEmpty(symbol:"calendar",title:store.t("empty"),color:.blue) }
             }
         }.navigationTitle(store.l("Spending calendar", "Harcama takvimi"))
     }

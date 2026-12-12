@@ -41,8 +41,10 @@ public struct Ledger: Codable, Equatable {
     public init() {}
     public func validated() throws -> Ledger {
         guard version == 1, (1...31).contains(settings.cycleDay), Money.valid(settings.budget, allowZero: true), Locale.commonISOCurrencyCodes.contains(settings.currency), Set(entries.map(\.id)).count == entries.count, entries.allSatisfy({ Money.valid($0.amount) && $0.date.timeIntervalSinceReferenceDate.isFinite && $0.note.count <= 500 && ($0.location?.count ?? 0) <= 120 && ($0.receipt?.data.count ?? 0) <= 2_000_000 && ($0.tags ?? []).count <= 20 }), ["system","light","dark"].contains(settings.theme), (["system"] + ["en","tr","de","fr","es","it","pt","ru","zh-Hans","ja","ko","ar"]).contains(settings.language) else { throw LedgerError.invalid }
-        if let extras { guard extras.valid else { throw LedgerError.invalid } }
-        return self
+        var migrated = self
+        if migrated.extras?.accent == "forest" { migrated.extras?.accent = "green" }
+        if let extras = migrated.extras { guard extras.valid else { throw LedgerError.invalid } }
+        return migrated
     }
 }
 public enum LedgerError: Error { case invalid, csv }
@@ -136,7 +138,7 @@ public struct BudgetExtras: Codable, Equatable {
         && debts.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.total) && Money.valid($0.paid, allowZero: true) && $0.paid <= $0.total }
         && plans.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.amount) && ["weekly","monthly","yearly"].contains($0.frequency) && ($0.remaining.map { (0...120).contains($0) } ?? true) && $0.next.timeIntervalSinceReferenceDate.isFinite && ($0.installmentTotal.map { Money.valid($0) } ?? true) && ($0.installmentCount.map { (2...120).contains($0) } ?? true) && ($0.anchorDay.map { (1...31).contains($0) } ?? true) }
         && limits.allSatisfy { Category(rawValue: $0.key) != nil && Money.valid($0.value) }
-        && ["green","blue","purple","orange","pink","ocean","midnight","sunset","lavender","forest"].contains(accent)
+        && ["green","blue","purple","orange","pink","ocean","midnight","sunset","lavender"].contains(accent)
         && (customCategories ?? []).allSatisfy { !$0.name.isEmpty && $0.name.count <= 80 }
         && (favorites ?? []).allSatisfy { Money.valid($0.entry.amount) }
         && (trash ?? []).count <= 1000

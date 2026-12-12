@@ -12,6 +12,8 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare approved app icon
+        run: bash Scripts/prepare-brand.sh
       - name: Test core
         run: swift test
       - name: Bundle developer profile photo

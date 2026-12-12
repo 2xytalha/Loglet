@@ -60,3 +60,6 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Generated from the checked-in approved brand image
+Loglet/Assets.xcassets/AppIcon.appiconset/Icon.png

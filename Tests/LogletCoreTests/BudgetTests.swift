@@ -75,3 +75,16 @@ extension BudgetTests {
         XCTAssertThrowsError(try ledger.validated())
     }
 }
+
+extension BudgetTests {
+    func testRetiredForestThemeMigration() throws {
+        var ledger = Ledger()
+        var options = BudgetExtras(); options.accent = "forest"; ledger.extras = options
+        let e = Entry(amount:23,category:.food)
+        ledger.entries = [e]
+        let migrated = try ledger.validated()
+        XCTAssertEqual(migrated.options.accent,"green")
+        XCTAssertEqual(migrated.entries,[e])
+        XCTAssertEqual(try Transfer.decodeJSON(Transfer.json(ledger)).options.accent,"green")
+    }
+}

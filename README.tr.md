@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="Brand/banner.svg" alt="Loglet — Manuel bütçe takibi" width="100%">
+<img src="Brand/banner.jpg" alt="Loglet — Manuel bütçe takibi" width="100%">
 
 **iPhone için gizlilik odaklı, çevrimdışı manuel bütçe takipçisi.**
 
@@ -62,3 +62,7 @@ Yenilenen ana ekran, dil yönü sıfırlama, renk adları, çevrimdışı tasarr
 ### 1.4.0
 
 İsteğe bağlı işlem konumu yerel saklanır, JSON ve CSV'ye eklenir. Geliştirici fotoğrafı CI sırasında uygulamaya gömülür; çalışma sırasında ağ isteği yoktur. Fotoğrafsız yerel kaynak derlemelerinde baş harfler görünür.
+
+## 1.5.0 — Tasarım güncellemesi
+
+Yeni uygulama kimliği, Plan ve Ayarlar detay ekranlarında ortak tasarım, Orman temasından Yeşil temaya güvenli geçiş. Xcode öncesinde macOS üzerinde `bash Scripts/prepare-brand.sh` çalıştırılabilir. CI yalnızca cihaz IPA'sı derler.

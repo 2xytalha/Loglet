@@ -74,13 +74,13 @@ struct SubscriptionCenter: View {
     var body: some View {
         List {
             Section {
-                LabeledContent(store.l("Annual cost","Yıllık maliyet"),value:store.money(plans.reduce(0) {$0+store.ledger.subscriptionAnnual($1)}))
-                LabeledContent(store.l("Monthly equivalent","Aylık karşılığı"),value:store.money(plans.reduce(0) {$0+store.ledger.subscriptionAnnual($1)} / 12))
+                DetailHero(title:store.l("Annual cost","Yıllık maliyet"),value:store.money(plans.reduce(0) {$0+store.ledger.subscriptionAnnual($1)}),symbol:"repeat",color:.purple,subtitle:store.l("Monthly equivalent","Aylık karşılığı") + " · " + store.money(plans.reduce(0) {$0+store.ledger.subscriptionAnnual($1)}/12)).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             }
             Section { NavigationLink { SubscriptionSimulator() } label: { MenuTile(title:store.l("Subscription simulator","Abonelik simülatörü"),symbol:"chart.line.uptrend.xyaxis",color:.purple) } }
+            if plans.isEmpty { DetailEmpty(symbol:"repeat",title:store.t("empty"),color:.purple) }
             ForEach(plans) { p in
                 Button { draft = PlanDraft(kind:.recurring,subscription:true,plan:p) } label: {
-                    VStack(alignment:.leading) { LabeledContent(p.name,value:store.money(p.amount)); Text(store.date(p.next) + " · " + store.money(store.ledger.subscriptionAnnual(p)) + " / " + store.l("Year","Yıl")).font(.caption).foregroundStyle(.secondary) }
+                    DetailRow(title:p.name,value:store.money(p.amount),symbol:p.category.symbol,color:.purple,subtitle:store.date(p.next) + " · " + store.money(store.ledger.subscriptionAnnual(p)) + " / " + store.l("Year","Yıl"))
                 }.buttonStyle(.plain)
             }
         }.navigationTitle(store.l("Subscriptions","Abonelikler")).toolbar { ToolbarItem(placement:.topBarTrailing) { Button { draft = PlanDraft(kind:.recurring,subscription:true) } label: { Image(systemName:"plus") } } }.sheet(item:$draft) { PlanEditor(draft:$0) }
@@ -98,9 +98,10 @@ struct UpcomingPayments: View {
         let expenses = pending.filter {$0.kind == .expense}.reduce(Decimal.zero) {$0+$1.amount}
         let incomes = pending.filter {$0.kind == .income}.reduce(Decimal.zero) {$0+$1.amount}
         List {
+            Section { DetailHero(title:store.l("Scheduled expenses","Planlanan harcamalar"),value:store.money(expenses),symbol:"calendar.badge.clock",color:.orange).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
             Picker(store.l("Days","Gün"),selection:$days) { Text("7").tag(7); Text("30").tag(30); Text("90").tag(90) }.pickerStyle(.segmented)
-            Section { LabeledContent(store.l("Scheduled expenses","Planlanan harcamalar"),value:store.money(expenses)); LabeledContent(store.l("Scheduled income","Planlanan gelir"),value:store.money(incomes)); LabeledContent(store.l("Current balance after scheduled payments","Planlı ödemeler sonrası mevcut bakiye"),value:store.money(s.available+incomes-expenses)); Text(store.l("Excludes new monthly budgets and unplanned transactions.","Yeni aylık bütçeler ve plansız işlemler dahil değildir.")).font(.caption).foregroundStyle(.secondary) }
-            Section(store.l("Next payments","Sonraki ödemeler")) { ForEach(upcoming) { p in VStack(alignment:.leading) { LabeledContent(p.name,value:store.money(p.amount)); Text(store.date(p.next)).font(.caption).foregroundStyle(.secondary) } } }
+            Section { DetailRow(title:store.l("Scheduled income","Planlanan gelir"),value:store.money(incomes),symbol:"arrow.down.left",color:.green); DetailRow(title:store.l("Current balance after scheduled payments","Planlı ödemeler sonrası mevcut bakiye"),value:store.money(s.available+incomes-expenses),symbol:"wallet.bifold",color:.teal); Text(store.l("Excludes new monthly budgets and unplanned transactions.","Yeni aylık bütçeler ve plansız işlemler dahil değildir.")).font(.caption).foregroundStyle(.secondary) }
+            Section(store.l("Next payments","Sonraki ödemeler")) { if upcoming.isEmpty { DetailEmpty(symbol:"calendar",title:store.t("empty"),color:.orange) }; ForEach(upcoming) { p in DetailRow(title:p.name,value:store.money(p.amount),symbol:p.category.symbol,color:p.kind == .income ? .green : .orange,subtitle:store.date(p.next)) } }
         }.navigationTitle(store.l("Upcoming payments","Yaklaşan ödemeler"))
     }
 }
@@ -174,9 +175,9 @@ struct TrashView: View {
         List {
             Section { Text(store.l("Deleted entries can be restored for 30 days.","Silinen işlemler 30 gün boyunca geri yüklenebilir.")).font(.caption) }
             ForEach(items) { item in
-                VStack(alignment:.leading) { EntryRow(entry:item.entry,hidden:false); Button(store.l("Restore","Geri yükle")) { store.restoreTrash(item.id) } }
+                VStack(alignment:.leading,spacing:8) { EntryRow(entry:item.entry,hidden:false); Button { store.restoreTrash(item.id) } label: { MenuTile(title:store.l("Restore","Geri yükle"),symbol:"arrow.uturn.backward",color:.green) }.buttonStyle(.borderless) }
             }
-            if !items.isEmpty { Button(store.l("Empty trash","Çöp kutusunu boşalt"),role:.destructive) { clear = true } }
+            if items.isEmpty { DetailEmpty(symbol:"trash",title:store.t("empty"),color:.gray) } else { Button(role:.destructive) { clear = true } label: { MenuTile(title:store.l("Empty trash","Çöp kutusunu boşalt"),symbol:"trash",color:.red,destructive:true) } }
         }.navigationTitle(store.l("Recently deleted","Son silinenler")).confirmationDialog(store.l("Empty trash","Çöp kutusunu boşalt"),isPresented:$clear,titleVisibility:.visible) { Button(store.t("delete"),role:.destructive) { store.changeExtras {$0.trash = []} } }.onAppear {store.purgeTrash()}
     }
 }
@@ -219,9 +220,9 @@ struct SnapshotsView: View {
     var body: some View {
         List {
             Text(store.l("Up to 14 daily local snapshots. Export JSON separately before reinstalling.","En fazla 14 günlük yerel yedek. Yeniden yüklemeden önce JSON dışa aktar.")).font(.caption).foregroundStyle(.secondary)
-            Button(store.l("Create backup now","Şimdi yedekle")) { LocalSnapshots.writeDaily(store.ledger); files = LocalSnapshots.files }.disabled(store.demoMode)
+            Button { LocalSnapshots.writeDaily(store.ledger); files = LocalSnapshots.files } label: { MenuTile(title:store.l("Create backup now","Şimdi yedekle"),symbol:"externaldrive.badge.plus",color:.blue) }.disabled(store.demoMode)
             ForEach(files,id:\.self) { url in
-                HStack { Button(url.deletingPathExtension().lastPathComponent) { pending = url; confirm = true }.disabled(store.demoMode); Spacer(); ShareLink(item:url).disabled(store.demoMode) }
+                HStack { Button { pending = url; confirm = true } label: {MenuTile(title:url.deletingPathExtension().lastPathComponent,symbol:"doc.text",color:.blue)}.buttonStyle(.borderless).disabled(store.demoMode); ShareLink(item:url).buttonStyle(.borderless).disabled(store.demoMode) }
             }
         }.navigationTitle(store.l("Local backups","Yerel yedekler")).confirmationDialog(store.t("restore"),isPresented:$confirm,titleVisibility:.visible) { Button(store.t("restore"),role:.destructive) {
             guard let pending else {return}; do { let l = try Transfer.decodeJSON(Data(contentsOf:pending)); store.save(l); files = LocalSnapshots.files } catch {store.error = true}
@@ -327,7 +328,6 @@ func themeColors(_ name: String) -> LogletTheme {
     case "purple": return .init(accent:.purple,start:Color(red:0.29,green:0.12,blue:0.44),end:Color(red:0.45,green:0.20,blue:0.62))
     case "lavender": return .init(accent:.purple,start:Color(red:0.28,green:0.18,blue:0.46),end:Color(red:0.48,green:0.31,blue:0.64))
     case "pink": return .init(accent:.pink,start:Color(red:0.43,green:0.13,blue:0.32),end:Color(red:0.66,green:0.27,blue:0.45))
-    case "forest": return .init(accent:.green,start:Color(red:0.10,green:0.22,blue:0.16),end:Color(red:0.23,green:0.41,blue:0.23))
     default: return .init(accent:Palette.accent,start:Palette.ink,end:Color(red:0.13,green:0.43,blue:0.31))
     }
 }
@@ -344,7 +344,6 @@ extension Store {
         case "midnight": return l("Midnight","Gece yarısı")
         case "sunset": return l("Sunset","Gün batımı")
         case "lavender": return l("Lavender","Lavanta")
-        case "forest": return l("Forest","Orman")
         default: return code
         }
     }
@@ -590,14 +589,17 @@ struct WishlistView: View {
         let total = items.filter {!$0.purchased}.reduce(Decimal.zero) {$0+$1.price}
         List {
             Section {
-                LabeledContent(store.l("Wishlist total","İstek listesi toplamı"),value:store.money(items.filter {!$0.purchased}.reduce(0) {$0+$1.price}))
+                DetailHero(title:store.l("Wishlist total","İstek listesi toplamı"),value:store.money(total),symbol:"cart",color:.orange).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
+            Section {
                 LabeledContent(store.t("remaining"),value:store.money(s.available))
                 LabeledContent(store.l("Remaining after wishlist","İstek listesi sonrası kalan"),value:store.money(s.available-total)).foregroundStyle(s.available >= total ? Color.primary : Color.red)
                 if total > 0 { ProgressView(value:min(1,max(0,NSDecimalNumber(decimal:max(0,s.available)/total).doubleValue))).tint(store.accent) }
             }
             Section(store.l("Shopping wishlist","Alışveriş istek listesi")) {
+                if items.isEmpty { DetailEmpty(symbol:"cart",title:store.t("empty"),color:.orange) }
                 ForEach(items) { item in
-                    HStack(alignment:.top,spacing:12) {
+                    HStack(alignment:.center,spacing:12) {
                         Button { store.changeExtras { ex in if let i = ex.wishlist?.firstIndex(where:{$0.id == item.id}) { ex.wishlist?[i].purchased.toggle() } }; store.selectionFeedback() } label: {Image(systemName:item.purchased ? "checkmark.circle.fill":"circle").font(.title2).foregroundStyle(store.accent)}.buttonStyle(.borderless)
                         VStack(alignment:.leading,spacing:5) {
                             Text(item.name).font(.headline).strikethrough(item.purchased)
@@ -612,7 +614,7 @@ struct WishlistView: View {
             Section(editing == nil ? store.l("Add item","Ürün ekle"):store.l("Edit","Düzenle")) {
                 TextField(store.l("Name","Ad"),text:$name)
                 TextField(store.t("amount"),text:$price).keyboardType(.decimalPad)
-                Button(store.t("save")) {save()}.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !(value.map {Money.valid($0)} ?? false))
+                Button {save()} label: {MenuTile(title:store.t("save"),symbol:"checkmark",color:store.accent)}.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !(value.map {Money.valid($0)} ?? false))
                 if editing != nil {Button(store.t("cancel")) {editing = nil; name = ""; price = ""}}
             }
             Text(store.l("Marking an item purchased does not create a transaction.","Ürünü alındı işaretlemek işlem oluşturmaz.")).font(.caption).foregroundStyle(.secondary)
@@ -639,7 +641,9 @@ struct SubscriptionSimulator: View {
         let annual = plans.reduce(Decimal.zero) {$0+store.ledger.subscriptionAnnual($1)}
         List {
             Section {
-                LabeledContent(store.l("Annual savings","Yıllık tasarruf"),value:store.money(saving)).font(.headline).foregroundStyle(store.accent)
+                DetailHero(title:store.l("Annual savings","Yıllık tasarruf"),value:store.money(saving),symbol:"chart.line.uptrend.xyaxis",color:.purple).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
+            Section {
                 LabeledContent(store.l("Monthly equivalent","Aylık karşılığı"),value:store.money(saving/12))
                 LabeledContent(store.l("Annual cost after cancellation","İptal sonrası yıllık maliyet"),value:store.money(annual-saving))
                 if annual > 0 { ProgressView(value:min(1,max(0,NSDecimalNumber(decimal:saving/annual).doubleValue))).tint(store.accent) }
@@ -751,5 +755,54 @@ struct VersionHistory: View {
             Section("1.0.0") {Text(store.l("First release: manual budget and transaction tracking.","İlk sürüm: manuel bütçe ve işlem takibi."))}
             Link(destination:URL(string:"https://github.com/2xytalha/Loglet/releases")!) { MenuTile(title:store.l("All releases","Tüm sürümler"),symbol:"arrow.up.right.square",color:.blue) }
         }.navigationTitle(store.l("Version history","Sürüm geçmişi"))
+    }
+}
+
+struct DetailHero: View {
+    let title: String
+    let value: String
+    let symbol: String
+    let color: Color
+    var subtitle = ""
+    var body: some View {
+        VStack(alignment:.leading,spacing:13) {
+            HStack {
+                Image(systemName:symbol).font(.system(size:21,weight:.semibold)).frame(width:46,height:46).background(.white.opacity(0.15),in:RoundedRectangle(cornerRadius:14))
+                Spacer()
+                Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing)
+            }
+            Text(value).font(.system(size:34,weight:.bold,design:.rounded)).monospacedDigit().minimumScaleFactor(0.4).lineLimit(1)
+            if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.white.opacity(0.86)) }
+        }.foregroundStyle(.white).padding(19).frame(maxWidth:.infinity,alignment:.leading)
+            .background(LinearGradient(colors:[color.opacity(0.82),color.opacity(0.43)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:23)).background(Color.black,in:RoundedRectangle(cornerRadius:23))
+    }
+}
+struct DetailRow: View {
+    let title: String
+    let value: String
+    let symbol: String
+    let color: Color
+    var subtitle = ""
+    var body: some View {
+        HStack(spacing:12) {
+            MenuIcon(symbol:symbol,color:color)
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+            }
+            Spacer(minLength:8)
+            Text(value).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
+        }.padding(.vertical,5).contentShape(Rectangle()).accessibilityElement(children:.combine)
+    }
+}
+struct DetailEmpty: View {
+    let symbol: String
+    let title: String
+    let color: Color
+    var body: some View {
+        VStack(spacing:10) {
+            MenuIcon(symbol:symbol,color:color)
+            Text(title).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }.frame(maxWidth:.infinity).padding(.vertical,20)
     }
 }

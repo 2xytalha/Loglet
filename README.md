@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="Brand/banner.svg" alt="Loglet — Your money, simply logged" width="100%">
+<img src="Brand/banner.jpg" alt="Loglet — Your money, simply logged" width="100%">
 
 **A private, offline-first manual budget tracker for iPhone.**
 
@@ -25,9 +25,9 @@ Loglet is built for people who want to understand their spending without connect
 
 ## Build and install
 
-Open `Loglet.xcodeproj` in Xcode 26 (or newer). Deployment target: iOS 17. Select a signing team and run on an iPhone or simulator. The project has no external dependencies. `swift test` runs the standalone financial core tests on Linux or macOS.
+Run `bash Scripts/prepare-brand.sh` on macOS to prepare the icon, then open `Loglet.xcodeproj` in Xcode 26 (or newer). Deployment target: iOS 17. Select a signing team and run on an iPhone or simulator. The project has no external dependencies. `swift test` runs the standalone financial core tests on Linux or macOS.
 
-The [GitHub Actions workflow](.github/workflows/build.yml) builds a simulator app and a single unsigned arm64 device IPA; a matching `v1.0.0` tag publishes the IPA as a GitHub Release after a successful build. **No IPA or release has been produced or verified for this delivery.** Sideloading requires signing with AltStore Classic, SideStore or a compatible signing method.
+The [GitHub Actions workflow](.github/workflows/build.yml) runs the core tests, prepares the approved icon and builds a single unsigned arm64 device IPA. Successful main builds are published to [Releases](https://github.com/2xytalha/Loglet/releases). Sideloading requires a compatible signing method such as SideStore.
 
 Shared [2xytalha AltStore/SideStore source](https://raw.githubusercontent.com/2xytalha/my-webpage/main/sideload/source.json). Loglet is not yet registered in the catalog; registration should happen only after a real downloadable release exists.
 
@@ -62,3 +62,7 @@ Redesigned dashboard, language direction reset, named category colors, offline s
 ### 1.4.0
 
 Optional transaction places are stored locally and included in JSON and CSV. The developer avatar is bundled by CI (no runtime network request). Source builds without the avatar show initials.
+
+## 1.5.0 — Design refinement
+
+Updated app identity, consistent Plan and Settings detail screens, and migration from the retired Forest accent to Green. No new finance features.

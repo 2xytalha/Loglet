@@ -179,7 +179,7 @@ struct SettingsView: View {
 
         
         Section(store.l("Personalization", "Kişiselleştirme")) {
-            ColorPalettePicker(title:store.l("Accent color","Vurgu rengi"),keys:["green","blue","purple","orange","pink","ocean","midnight","sunset","lavender","forest"],selection:Binding(get:{store.ledger.options.accent},set:{v in store.changeExtras {$0.accent = v}}),isTheme:true)
+            ColorPalettePicker(title:store.l("Accent color","Vurgu rengi"),keys:["green","blue","purple","orange","pink","ocean","midnight","sunset","lavender"],selection:Binding(get:{store.ledger.options.accent},set:{v in store.changeExtras {$0.accent = v}}),isTheme:true)
             Toggle(isOn:Binding(get:{store.haptics},set:{v in store.changeExtras {$0.haptics = v}; store.selectionFeedback()})) { MenuTile(title:store.l("Haptic feedback","Dokunsal geri bildirim"),symbol:"waveform",color:.purple) }
             Toggle(isOn:Binding(get:{store.ledger.options.showRecent},set:{v in store.changeExtras {$0.showRecent = v}})) { MenuTile(title:store.l("Recent transactions","Son işlemler"),symbol:"clock",color:.blue) }
             Toggle(isOn:Binding(get:{store.ledger.options.showPrivacy},set:{v in store.changeExtras {$0.showPrivacy = v}})) { MenuTile(title:store.l("Privacy note","Gizlilik notu"),symbol:"lock.shield",color:.teal) }
