@@ -46,3 +46,7 @@ MIT (yeni proje için önerilen varsayılan seçim). © 2026 Talha Ateş.
 [Geliştirici: 2xytalha](https://github.com/2xytalha)
 
 **No ads. No subscriptions. Just code.**
+
+## 1.1 planlama araçları
+
+Tekrarlayan işlemler, taksitler, cüzdanlar, birikim ve borçlar, kategori limitleri, devreden bütçe, takvim, hesap makinesi, analiz ve PDF raporu. Demo geçicidir; gerçek kayıtları değiştirmez. CSV yalnızca işlemleri, JSON planlama verilerini de içerir.

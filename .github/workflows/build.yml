@@ -14,8 +14,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test core
         run: swift test
-      - name: Build simulator
-        run: xcodebuild -project Loglet.xcodeproj -scheme Loglet -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build
       - name: Build unsigned device IPA
         run: |
           set -euo pipefail
@@ -53,7 +51,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
           else
-            TAG="v1.0.0"
+            TAG="v$(sed -n 's/.*MARKETING_VERSION = \([^;]*\);.*/\1/p' Loglet.xcodeproj/project.pbxproj | head -n 1)"
           fi
           ASSET="Loglet-$TAG-unsigned.ipa"
           mv Loglet.ipa "$ASSET"

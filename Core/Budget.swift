@@ -15,7 +15,9 @@ public struct Entry: Codable, Identifiable, Equatable {
     public var note: String = ""
     public var date: Date = Date()
     public var kind: EntryKind = .expense
-    public init(id: UUID = UUID(), amount: Decimal, category: Category, note: String = "", date: Date = Date(), kind: EntryKind = .expense) { self.id = id; self.amount = amount; self.category = category; self.note = note; self.date = date; self.kind = kind }
+    public var walletID: UUID? = nil
+    public var planID: UUID? = nil
+    public init(id: UUID = UUID(), amount: Decimal, category: Category, note: String = "", date: Date = Date(), kind: EntryKind = .expense, walletID: UUID? = nil, planID: UUID? = nil) { self.walletID = walletID; self.planID = planID; self.id = id; self.amount = amount; self.category = category; self.note = note; self.date = date; self.kind = kind }
 }
 public struct BudgetSettings: Codable, Equatable {
     public var budget: Decimal = 0
@@ -30,9 +32,11 @@ public struct Ledger: Codable, Equatable {
     public var version = 1
     public var settings = BudgetSettings()
     public var entries: [Entry] = []
+    public var extras: BudgetExtras? = nil
     public init() {}
     public func validated() throws -> Ledger {
         guard version == 1, (1...31).contains(settings.cycleDay), Money.valid(settings.budget, allowZero: true), Locale.commonISOCurrencyCodes.contains(settings.currency), Set(entries.map(\.id)).count == entries.count, entries.allSatisfy({ Money.valid($0.amount) && $0.date.timeIntervalSinceReferenceDate.isFinite && $0.note.count <= 500 }), ["system","light","dark"].contains(settings.theme), (["system"] + ["en","tr","de","fr","es","it","pt","ru","zh-Hans","ja","ko","ar"]).contains(settings.language) else { throw LedgerError.invalid }
+        if let extras { guard extras.valid else { throw LedgerError.invalid } }
         return self
     }
 }
@@ -67,5 +71,130 @@ public struct Summary {
     public var available: Decimal { budget + income - spent }
     public func daily(from date: Date, calendar: Calendar = .current) -> Decimal { max(0, available) / Decimal(cycle.daysRemaining(from: date, calendar: calendar)) }
     public func total(_ category: Category) -> Decimal { entries.filter { $0.kind == .expense && $0.category == category }.reduce(0) { $0 + $1.amount } }
-    public init(ledger: Ledger, date: Date = Date(), calendar: Calendar = .current) { let currentCycle = Cycle(containing: date, day: ledger.settings.cycleDay, calendar: calendar); cycle = currentCycle; entries = ledger.entries.filter { currentCycle.contains($0.date) }.sorted { $0.date > $1.date }; budget = ledger.settings.budget; spent = entries.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amount }; income = entries.filter { $0.kind == .income }.reduce(0) { $0 + $1.amount } }
+    public init(ledger: Ledger, date: Date = Date(), calendar: Calendar = .current) { let currentCycle = Cycle(containing: date, day: ledger.settings.cycleDay, calendar: calendar); cycle = currentCycle; entries = ledger.entries.filter { currentCycle.contains($0.date) }.sorted { $0.date > $1.date }; budget = ledger.settings.budget + ledger.carryover(before: currentCycle.start, calendar: calendar); spent = entries.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amount }; income = entries.filter { $0.kind == .income }.reduce(0) { $0 + $1.amount } }
+}
+
+public struct Wallet: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var name: String
+    public var opening: Decimal = 0
+}
+public struct Goal: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var name: String
+    public var target: Decimal
+    public var saved: Decimal = 0
+}
+public struct Debt: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var name: String
+    public var total: Decimal
+    public var paid: Decimal = 0
+    public var receivable = false
+}
+public struct PaymentPlan: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var name: String
+    public var amount: Decimal
+    public var category: Category
+    public var kind: EntryKind = .expense
+    public var walletID: UUID?
+    public var next: Date
+    public var frequency: String = "monthly"
+    public var remaining: Int? // nil means ongoing
+    public var installmentTotal: Decimal?
+    public var installmentCount: Int?
+    public var anchorDay: Int?
+}
+public struct BudgetExtras: Codable, Equatable {
+    public var wallets: [Wallet] = []
+    public var goals: [Goal] = []
+    public var debts: [Debt] = []
+    public var plans: [PaymentPlan] = []
+    public var limits: [String: Decimal] = [:]
+    public var rollover = false
+    public var accent = "green"
+    public var showRecent = true
+    public var showPrivacy = true
+    public init() {}
+    public var valid: Bool {
+        func unique<T: Identifiable>(_ values: [T]) -> Bool where T.ID == UUID { Set(values.map(\.id)).count == values.count }
+        return unique(wallets) && unique(goals) && unique(debts) && unique(plans)
+        && wallets.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid(abs($0.opening), allowZero: true) }
+        && goals.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.target) && Money.valid($0.saved, allowZero: true) && $0.saved <= $0.target }
+        && debts.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.total) && Money.valid($0.paid, allowZero: true) && $0.paid <= $0.total }
+        && plans.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.amount) && ["weekly","monthly","yearly"].contains($0.frequency) && ($0.remaining.map { (0...120).contains($0) } ?? true) && $0.next.timeIntervalSinceReferenceDate.isFinite && ($0.installmentTotal.map { Money.valid($0) } ?? true) && ($0.installmentCount.map { (2...120).contains($0) } ?? true) && ($0.anchorDay.map { (1...31).contains($0) } ?? true) }
+        && limits.allSatisfy { Category(rawValue: $0.key) != nil && Money.valid($0.value) }
+        && ["green","blue","purple","orange","pink"].contains(accent)
+    }
+}
+public extension Ledger {
+    var options: BudgetExtras { extras ?? BudgetExtras() }
+    func balance(_ wallet: Wallet) -> Decimal {
+        entries.filter { $0.walletID == wallet.id }.reduce(wallet.opening) { $0 + ($1.kind == .income ? $1.amount : -$1.amount) }
+    }
+    func carryover(before date: Date, calendar: Calendar = .current) -> Decimal {
+        guard options.rollover, let earliest = entries.filter({$0.date < date}).map(\.date).min() else { return 0 }
+        var cycle = Cycle(containing: earliest, day: settings.cycleDay, calendar: calendar)
+        var carry: Decimal = 0
+        var count = 0
+        while cycle.start < date && count < 1200 {
+            let net = entries.filter { cycle.contains($0.date) }.reduce(Decimal.zero) { $0 + ($1.kind == .income ? $1.amount : -$1.amount) }
+            carry = max(0, settings.budget + carry + net)
+            cycle = Cycle(containing: cycle.end, day: settings.cycleDay, calendar: calendar)
+            count += 1
+        }
+        return carry
+    }
+    mutating func postDue(through today: Date = Date(), calendar: Calendar = .current) {
+        guard var ex = extras else { return }
+        let end = calendar.startOfDay(for: today)
+        for i in ex.plans.indices {
+            var p = ex.plans[i]
+            var safety = 0
+            while calendar.startOfDay(for: p.next) <= end && p.remaining != 0 && safety < 1200 {
+                var value = p.amount
+                if p.remaining == 1, let total = p.installmentTotal, let count = p.installmentCount {
+                    value = total - p.amount * Decimal(count - 1)
+                }
+                if Money.valid(value), !entries.contains(where: { $0.planID == p.id && calendar.isDate($0.date, inSameDayAs: p.next) }) {
+                    entries.append(Entry(amount: value, category: p.category, note: p.name, date: min(p.next,today), kind: p.kind, walletID: p.walletID, planID: p.id))
+                }
+                if let remaining = p.remaining { p.remaining = max(0, remaining - 1) }
+                if p.frequency == "weekly" {
+                    guard let next = calendar.date(byAdding: .day, value: 7, to: p.next) else { break }; p.next = next
+                } else {
+                    let anchor = p.anchorDay ?? calendar.component(.day, from: p.next)
+                    p.anchorDay = anchor
+                    let start = calendar.dateInterval(of: .month, for: p.next)!.start
+                    guard let month = calendar.date(byAdding: .month, value: p.frequency == "yearly" ? 12 : 1, to: start), let range = calendar.range(of: .day, in: .month, for: month), let next = calendar.date(byAdding: .day, value: min(anchor, range.count) - 1, to: month) else { break }
+                    p.next = next
+                }
+                safety += 1
+            }
+            ex.plans[i] = p
+        }
+        extras = ex
+    }
+    static func demo(from original: Ledger, today: Date = Date(), calendar: Calendar = .current) -> Ledger {
+        var l = Ledger(); l.settings = original.settings; l.settings.onboarded = true
+        if l.settings.budget == 0 { l.settings.budget = l.settings.currency == "TRY" ? 25000 : 2000 }
+        let scale = l.settings.budget / 1000
+        var ex = BudgetExtras()
+        let cash = Wallet(name: "Cash", opening: 0), bank = Wallet(name: "Bank", opening: l.settings.budget)
+        ex.wallets = [cash, bank]
+        ex.goals = [Goal(name: "Holiday", target: l.settings.budget, saved: Money.rounded(l.settings.budget / 3))]
+        ex.debts = [Debt(name: "Example", total: Money.rounded(l.settings.budget / 5), paid: Money.rounded(l.settings.budget / 10))]
+        for offset in 0..<365 {
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+            if calendar.component(.day, from: date) == 1 { l.entries.append(Entry(amount: Money.rounded(l.settings.budget), category: .other, note: "Sample income", date: date, kind: .income, walletID: bank.id)) }
+            for _ in 0..<Int.random(in: 0...3) {
+                let c = Category.allCases.randomElement() ?? .other
+                let amount = max(Decimal(string:"0.01")!, Money.rounded(Decimal(Int.random(in: 3...35)) * scale))
+                l.entries.append(Entry(amount: amount, category: c, date: date, walletID: Bool.random() ? bank.id : cash.id))
+            }
+        }
+        l.extras = ex
+        return l
+    }
 }

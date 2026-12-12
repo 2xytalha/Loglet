@@ -3,6 +3,8 @@ import SwiftData
 import UniformTypeIdentifiers
 import Charts
 import UIKit
+import LocalAuthentication
+import UserNotifications
 
 @Model final class SavedLedger {
     var payload: Data
@@ -12,6 +14,8 @@ import UIKit
     @Published private(set) var ledger = Ledger()
     @Published var error = false
     @Published var deleted: Entry?
+    @Published private(set) var demoMode = false
+    private var realLedger: Ledger?
     private let context: ModelContext
     private var record: SavedLedger?
     init(context: ModelContext) {
@@ -20,18 +24,34 @@ import UIKit
     }
     private var readOnly = false
     @discardableResult func save(_ new: Ledger) -> Bool {
+        if demoMode { do { ledger = try new.validated(); return true } catch { error = true; return false } }
         guard !readOnly else { error = true; return false }
         do { let data = try Transfer.json(new.validated()); if let record { record.payload = data } else { let item = SavedLedger(payload: data); context.insert(item); record = item }; try context.save(); ledger = new; return true }
         catch { context.rollback(); record = try? context.fetch(FetchDescriptor<SavedLedger>()).first; self.error = true; return false }
     }
+    func changeExtras(_ change: (inout BudgetExtras) -> Void) { var next = ledger; var ex = next.options; change(&ex); next.extras = ex; save(next) }
+    func refreshPlans() { var next = ledger; next.postDue(); if next != ledger { save(next) } }
+    func toggleDemo() {
+        if demoMode { if let realLedger { ledger = realLedger }; self.realLedger = nil; demoMode = false }
+        else { realLedger = ledger; ledger = Ledger.demo(from: ledger); demoMode = true }
+        deleted = nil
+    }
     func settings(_ change: (inout BudgetSettings) -> Void) { var next = ledger; change(&next.settings); save(next) }
-    func upsert(_ entry: Entry) -> Bool { var next = ledger; if let i = next.entries.firstIndex(where: {$0.id == entry.id}) { next.entries[i] = entry } else { next.entries.append(entry) }; return save(next) }
+    func upsert(_ entry: Entry) -> Bool { var next = ledger; if let i = next.entries.firstIndex(where: {$0.id == entry.id}) { next.entries[i] = entry } else { next.entries.append(entry) }; let before = Summary(ledger: ledger).available
+        let result = save(next)
+        if result && !demoMode && UserDefaults.standard.bool(forKey: "budgetWarnings") && before >= 0 && Summary(ledger: next).available < 0 {
+            let content = UNMutableNotificationContent(); content.title = l("Budget limit reached", "Bütçe limiti aşıldı"); content.body = l("Review your spending in Loglet.", "Loglet'te harcamalarını gözden geçir."); content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "loglet-limit", content: content, trigger: nil))
+        }
+        return result }
     func remove(_ entry: Entry) { var next = ledger; next.entries.removeAll {$0.id == entry.id}; if save(next) { deleted = entry } }
     func undo() { if let deleted, upsert(deleted) { self.deleted = nil } }
     func merge(_ entries: [Entry]) { var next = ledger; let ids = Set(next.entries.map(\.id)); next.entries += entries.filter {!ids.contains($0.id)}; save(next) }
     var language: String { let selected = ledger.settings.language; return selected == "system" ? (Bundle.main.preferredLocalizations.first ?? "en") : selected }
     var locale: Locale { ledger.settings.language == "system" ? .current : Locale(identifier: language) }
     func t(_ key: String) -> String { let bundle = Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main; return bundle.localizedString(forKey: key, value: nil, table: nil) }
+    func l(_ en: String, _ tr: String) -> String { language == "tr" ? tr : en }
+    var accent: Color { switch ledger.options.accent { case "blue": return .blue; case "purple": return .purple; case "orange": return .orange; case "pink": return .pink; default: return Palette.accent } }
     func money(_ amount: Decimal) -> String { amount.formatted(.currency(code: ledger.settings.currency).locale(locale)) }
     func date(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated).locale(locale)) }
 }
@@ -43,7 +63,7 @@ import UIKit
 struct LaunchView: View {
     @StateObject private var store: Store
     init(context: ModelContext) { _store = StateObject(wrappedValue: Store(context: context)) }
-    var body: some View { RootView().environmentObject(store).environment(\.locale, store.locale).environment(\.layoutDirection, store.language == "ar" ? .rightToLeft : .leftToRight).preferredColorScheme(store.ledger.settings.theme == "dark" ? .dark : store.ledger.settings.theme == "light" ? .light : nil).tint(Palette.accent).alert(store.t("error"), isPresented: $store.error) { Button(store.t("ok"), role: .cancel) {} } message: { Text(store.t("errorDetail")) } }
+    var body: some View { PrivacyGate { RootView() }.environmentObject(store).environment(\.locale, store.locale).environment(\.layoutDirection, store.language == "ar" ? .rightToLeft : .leftToRight).preferredColorScheme(store.ledger.settings.theme == "dark" ? .dark : store.ledger.settings.theme == "light" ? .light : nil).tint(store.accent).alert(store.t("error"), isPresented: $store.error) { Button(store.t("ok"), role: .cancel) {} } message: { Text(store.t("errorDetail")) } }
 }
 enum Palette {
     static let accent = Color(uiColor: UIColor { traits in traits.userInterfaceStyle == .dark ? UIColor(red: 0.46, green: 0.82, blue: 0.61, alpha: 1) : UIColor(red: 0.13, green: 0.43, blue: 0.31, alpha: 1) })
@@ -55,16 +75,18 @@ struct RootView: View {
     @EnvironmentObject var store: Store
     @State private var editor: EntryDraft?
     @State private var hidden = false
+    @Environment(\.scenePhase) private var phase
     var body: some View {
         Group { if store.ledger.settings.onboarded {
             TabView {
                 NavigationStack { Dashboard(hidden: $hidden, add: { editor = EntryDraft() }, edit: { editor = EntryDraft(entry: $0) }) }.tabItem { Label(store.t("home"), systemImage: "house") }
                 NavigationStack { History(edit: { editor = EntryDraft(entry: $0) }, add: { editor = EntryDraft() }, hidden: hidden) }.tabItem { Label(store.t("history"), systemImage: "list.bullet.rectangle") }
                 NavigationStack { Reports(hidden: hidden) }.tabItem { Label(store.t("reports"), systemImage: "chart.bar.xaxis") }
+                NavigationStack { FinanceHub() }.tabItem { Label(store.l("Plan", "Plan"), systemImage: "wallet.bifold") }
                 NavigationStack { SettingsView() }.tabItem { Label(store.t("settings"), systemImage: "gearshape") }
-            }.safeAreaInset(edge: .bottom) { if store.deleted != nil { HStack { Text(store.t("deleted")); Spacer(); Button(store.t("undo")) { store.undo() }.fontWeight(.semibold); Button { store.deleted = nil } label: { Image(systemName: "xmark").padding(6) }.accessibilityLabel(store.t("close")) }.font(.subheadline).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal) } }
+            }.safeAreaInset(edge: .top) { if store.demoMode { Text(store.l("DEMO · Sample data", "DEMO · Örnek veri")).font(.caption.bold()).frame(maxWidth: .infinity).padding(6).background(.orange.opacity(0.15)) } }.safeAreaInset(edge: .bottom) { if store.deleted != nil { HStack { Text(store.t("deleted")); Spacer(); Button(store.t("undo")) { store.undo() }.fontWeight(.semibold); Button { store.deleted = nil } label: { Image(systemName: "xmark").padding(6) }.accessibilityLabel(store.t("close")) }.font(.subheadline).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal) } }
             .sheet(item: $editor) { EntryEditor(draft: $0) }
-        } else { Onboarding() } }
+        } else { Onboarding() } }.onAppear { store.refreshPlans() }.onChange(of: phase) { _, value in if value == .active { store.refreshPlans() } }
     }
 }
 struct Onboarding: View {
@@ -96,9 +118,10 @@ struct Dashboard: View {
                 HStack(alignment: .top) { metric("spent", summary.spent); Spacer(); metric("daily", summary.daily(from: tick.date)) }.foregroundStyle(Palette.mint)
             }.padding(22).foregroundStyle(.white).background(Palette.ink, in: RoundedRectangle(cornerRadius: 26))
             Button(action: add) { Label(store.t("addExpense"), systemImage: "plus.circle.fill").font(.headline).frame(maxWidth: .infinity).padding(9) }.buttonStyle(.borderedProminent).controlSize(.large)
-            HStack { Text(store.t("recent")).font(.title2.bold()); Spacer(); Text(String(summary.entries.count)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+            if store.ledger.options.showRecent { HStack { Text(store.t("recent")).font(.title2.bold()); Spacer(); Text(String(summary.entries.count)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             if summary.entries.isEmpty { EmptyLedger(add: add) } else { VStack(spacing: 0) { ForEach(Array(summary.entries.prefix(6))) { e in Button { edit(e) } label: { EntryRow(entry: e, hidden: hidden) }.buttonStyle(.plain); if e.id != summary.entries.prefix(6).last?.id { Divider().padding(.leading, 56) } } }.padding(.horizontal, 14).background(.background, in: RoundedRectangle(cornerRadius: 20)) }
-            Label(store.t("privateNote"), systemImage: "lock.shield").font(.footnote).foregroundStyle(.secondary)
+            } 
+            if store.ledger.options.showPrivacy { Label(store.t("privateNote"), systemImage: "lock.shield").font(.footnote).foregroundStyle(.secondary) }
         }.padding(18) }.background(Color(uiColor: .systemGroupedBackground))
     }.navigationTitle("Loglet").toolbar { ToolbarItem(placement: .topBarTrailing) { Button { hidden.toggle() } label: { Image(systemName: hidden ? "eye.slash" : "eye") }.accessibilityLabel(store.t(hidden ? "show" : "hide")) } } }
     func metric(_ label: String, _ value: Decimal) -> some View { VStack(alignment: .leading, spacing: 4) { Text(store.t(label)).font(.caption); Text(hidden ? "••••" : store.money(value)).font(.headline.monospacedDigit()).minimumScaleFactor(0.5).lineLimit(1) } }
@@ -124,6 +147,7 @@ struct Reports: View {
     var body: some View { let s = Summary(ledger: store.ledger, date: date); ScrollView { VStack(alignment: .leading, spacing: 20) {
         HStack { Button { date = Calendar.current.date(byAdding: .day, value: -1, to: s.cycle.start) ?? date } label: { Image(systemName: "chevron.backward").frame(width: 44,height:44) }.accessibilityLabel(store.t("previous")); Spacer(); Text(store.date(s.cycle.start) + " – " + store.date(Calendar.current.date(byAdding: .day, value: -1, to: s.cycle.end) ?? s.cycle.end)).font(.headline); Spacer(); Button { date = s.cycle.end } label: { Image(systemName: "chevron.forward").frame(width:44,height:44) }.accessibilityLabel(store.t("next")) }
         VStack(alignment: .leading, spacing: 12) { Text(store.t("spent")).font(.subheadline).foregroundStyle(.secondary); Text(hidden ? "••••" : store.money(s.spent)).font(.largeTitle.bold().monospacedDigit()); if hidden { Label(store.t("hidden"), systemImage: "eye.slash").frame(maxWidth: .infinity).padding(30) } else if s.spent == 0 { Text(store.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(30) } else { Chart { ForEach(days(s.cycle), id: \.self) { d in BarMark(x: .value(store.t("date"), d, unit: .day), y: .value(store.t("amount"), NSDecimalNumber(decimal: s.entries.filter { $0.kind == .expense && Calendar.current.isDate($0.date, inSameDayAs: d) }.reduce(Decimal.zero) { $0 + $1.amount }).doubleValue)).foregroundStyle(Palette.accent).cornerRadius(3) } }.chartXAxis { AxisMarks(values: .stride(by: .day, count: 7)) { AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }.frame(height: 180).accessibilityLabel(store.t("dailyChart")) } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
+        if !hidden { AdvancedReports(summary: s, date: date) }
         Text(store.t("categories")).font(.title2.bold()); VStack(spacing: 16) { ForEach(Category.allCases) { c in let total = s.total(c); VStack(alignment: .leading, spacing: 8) { HStack { Label(store.t(c.rawValue), systemImage: c.symbol).foregroundStyle(Palette.color(c)); Spacer(); Text(hidden ? "••••" : store.money(total)).monospacedDigit() }.font(.subheadline.weight(.medium)); if !hidden { ProgressView(value: s.spent == 0 ? 0 : min(1, NSDecimalNumber(decimal: total/s.spent).doubleValue)).tint(Palette.color(c)) } } } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
     }.padding(18) }.background(Color(uiColor: .systemGroupedBackground)).navigationTitle(store.t("reports")) }
     func days(_ cycle: Cycle) -> [Date] { var dates: [Date] = []; var d = cycle.start; while d < cycle.end && dates.count < 32 { dates.append(d); guard let next = Calendar.current.date(byAdding: .day, value: 1, to: d) else { break }; d = next }; return dates }

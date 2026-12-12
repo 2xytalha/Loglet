@@ -46,3 +46,7 @@ MIT (chosen as a proposed default for this new project). © 2026 Talha Ateş.
 [Developer: 2xytalha](https://github.com/2xytalha)
 
 **No ads. No subscriptions. Just code.**
+
+## 1.1 planning tools
+
+Recurring transactions, installments, wallets, savings and debt, category limits, optional rollover, calendar, calculator, analytics and PDF exports. Demo mode is temporary and does not change your real ledger. CSV remains transaction-only; JSON backs up planning data.

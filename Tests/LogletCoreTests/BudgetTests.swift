@@ -9,3 +9,23 @@ final class BudgetTests: XCTestCase {
     func testRejectInvalid() throws { XCTAssertNil(Money.parse("1e5",locale:Locale(identifier:"en"))); XCTAssertEqual(Money.parse("12,50",locale:Locale(identifier:"tr")),12.5); XCTAssertThrowsError(try Transfer.decodeCSV(Data("id,date,amount,category,note,kind\n\"bad".utf8))); var l=Ledger(); l.settings.cycleDay=32; XCTAssertThrowsError(try l.validated()) }
     func testOverspend() { var l=Ledger(); l.settings.budget=10; l.entries=[Entry(amount:20,category:.food,date:date(2026,12,12))]; let s=Summary(ledger:l,date:date(2026,12,12),calendar:cal); XCTAssertEqual(s.available,-10); XCTAssertEqual(s.daily(from:date(2026,12,12),calendar:cal),0) }
 }
+
+
+extension BudgetTests {
+    func testDemoDoesNotMutateOriginal() {
+        var original = Ledger()
+        original.settings.budget = 1000
+        let demo = Ledger.demo(from: original)
+        XCTAssertTrue(original.entries.isEmpty)
+        XCTAssertFalse(demo.entries.isEmpty)
+        XCTAssertNoThrow(try demo.validated())
+    }
+    func testPlanPostsOnce() {
+        var l = Ledger(); var ex = BudgetExtras()
+        let now = Date()
+        ex.plans = [PaymentPlan(name:"Rent",amount:100,category:.bills,walletID:nil,next:now)]
+        l.extras = ex; l.postDue(through:now); l.postDue(through:now)
+        XCTAssertEqual(l.entries.count,1)
+        XCTAssertEqual(l.entries.first?.amount,100)
+    }
+}
