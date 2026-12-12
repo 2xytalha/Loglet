@@ -21,10 +21,6 @@ struct LogletDeveloper: View {
                 Link(destination: URL(string: "https://github.com/2xytalha/Loglet")!) { MenuTile(title:store.l("Source code","Kaynak kodu"),symbol:"folder",color:.orange) }
                 Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { MenuTile(title:store.l("Feedback and bugs","Geri bildirim ve hatalar"),symbol:"bubble.left.and.bubble.right",color:.teal) }
             }
-            Section {
-                Toggle(isOn:Binding(get:{store.demoMode},set:{_ in store.toggleDemo()})) { MenuTile(title:store.l("Debug mode","Debug modu"),symbol:"flask",color:.orange) }
-                if store.demoMode { Button(store.l("Regenerate demo data","Örnek verileri yenile")) { store.toggleDemo(); store.toggleDemo() }; LabeledContent(store.l("Transactions","İşlemler"),value:String(store.ledger.entries.count)) }
-            } footer: { Text(store.l("Try one year of random sample transactions. Real data stays untouched. Sample changes disappear when you switch off or restart.", "Bir yıllık rastgele örnek işlemleri dene. Gerçek veriler korunur. Modu kapatınca veya uygulamayı yeniden açınca örnek değişiklikler silinir.")) }
         }.navigationTitle(store.l("Developer", "Geliştirici"))
     }
 }

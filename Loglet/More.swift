@@ -201,10 +201,16 @@ enum LocalSnapshots {
     static var folder: URL? {
         guard let base = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first else { return nil }
         var dir = base.appendingPathComponent("LogletSnapshots",isDirectory:true)
-        do { try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete]); var values = URLResourceValues(); values.isExcludedFromBackup = true; try dir.setResourceValues(values); return dir } catch { return nil }
+        do { try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete]); var values = URLResourceValues(); values.isExcludedFromBackup = true; try? dir.setResourceValues(values); return dir } catch { return nil }
     }
     static var files: [URL] { guard let dir = folder else { return [] }; return ((try? FileManager.default.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil)) ?? []).filter {$0.pathExtension == "json"}.sorted {$0.lastPathComponent > $1.lastPathComponent} }
     static func clear() { for url in files { try? FileManager.default.removeItem(at:url) } }
+    static func preserveBeforeRestore(_ data: Data) throws {
+        guard let folder else { throw CocoaError(.fileWriteUnknown) }
+        let f = DateFormatter(); f.locale = Locale(identifier:"en_US_POSIX"); f.dateFormat = "yyyy-MM-dd-HHmmss"
+        let url = folder.appendingPathComponent(f.string(from:Date())+"-restore-"+UUID().uuidString).appendingPathExtension("json")
+        try data.write(to:url,options:[.atomic,.completeFileProtection])
+    }
     static func writeDaily(_ ledger: Ledger) {
         guard let folder else { return }
         let f = DateFormatter(); f.locale = Locale(identifier:"en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
@@ -220,12 +226,12 @@ struct SnapshotsView: View {
     var body: some View {
         List {
             Text(store.l("Up to 14 daily local snapshots. Export JSON separately before reinstalling.","En fazla 14 günlük yerel yedek. Yeniden yüklemeden önce JSON dışa aktar.")).font(.caption).foregroundStyle(.secondary)
-            Button { LocalSnapshots.writeDaily(store.ledger); files = LocalSnapshots.files } label: { MenuTile(title:store.l("Create backup now","Şimdi yedekle"),symbol:"externaldrive.badge.plus",color:.blue) }.disabled(store.demoMode)
+            Button { LocalSnapshots.writeDaily(store.ledger); files = LocalSnapshots.files } label: { MenuTile(title:store.l("Create backup now","Şimdi yedekle"),symbol:"externaldrive.badge.plus",color:.blue) }
             ForEach(files,id:\.self) { url in
-                HStack { Button { pending = url; confirm = true } label: {MenuTile(title:url.deletingPathExtension().lastPathComponent,symbol:"doc.text",color:.blue)}.buttonStyle(.borderless).disabled(store.demoMode); ShareLink(item:url).buttonStyle(.borderless).disabled(store.demoMode) }
+                HStack { Button { pending = url; confirm = true } label: {MenuTile(title:url.deletingPathExtension().lastPathComponent,symbol:"doc.text",color:.blue)}.buttonStyle(.borderless); ShareLink(item:url).buttonStyle(.borderless) }
             }
         }.navigationTitle(store.l("Local backups","Yerel yedekler")).confirmationDialog(store.t("restore"),isPresented:$confirm,titleVisibility:.visible) { Button(store.t("restore"),role:.destructive) {
-            guard let pending else {return}; do { let l = try Transfer.decodeJSON(Data(contentsOf:pending)); store.save(l); files = LocalSnapshots.files } catch {store.error = true}
+            guard let pending else {return}; do { let l = try Transfer.decodeJSON(Data(contentsOf:pending)); if store.restore(l) { files = LocalSnapshots.files } } catch {store.error = true}
         } } message: { Text(store.t("restoreDetail")) }
     }
 }
@@ -306,7 +312,7 @@ struct LogletHelp: View {
             Section(store.l("Getting started","Başlangıç")) { Text(store.l("Set a monthly budget and payday in Settings. Add expenses or income from Home. Reports show the current budget cycle.","Ayarlardan aylık bütçeni ve ödeme gününü belirle. Ana ekrandan harcama veya gelir ekle. Raporlar mevcut bütçe dönemini gösterir.")) }
             Section(store.l("Planning","Planlama")) { Text(store.l("Recurring payments are posted when the app opens. Installments keep the original total. Mark recurring payments as subscriptions to see annual cost.","Tekrarlayan ödemeler uygulama açıldığında işlenir. Taksitler toplam tutarı korur. Yıllık maliyeti görmek için tekrarlayan ödemeyi abonelik olarak işaretle.")) }
             Section(store.l("Transactions","İşlemler")) { Text(store.l("Add tags, receipts and categories in the editor. OCR suggestions must be checked before saving. Refunds are linked income entries; expense reports show gross spending.","Düzenleyicide etiket, fiş ve kategori ekle. OCR önerilerini kaydetmeden kontrol et. İadeler bağlantılı gelir kayıtlarıdır; harcama raporları brüt harcamayı gösterir.")) }
-            Section(store.l("Backups and privacy","Yedekler ve gizlilik")) { Text(store.l("JSON includes all local ledger data. CSV includes transactions only. Export JSON before changing app identifiers or reinstalling. Demo data never replaces the real ledger.","JSON tüm yerel bütçe verilerini içerir. CSV yalnızca işlemleri içerir. Paket kimliği değişiminden veya yeniden yüklemeden önce JSON dışa aktar. Demo gerçek kayıtları değiştirmez.")) }
+            Section(store.l("Backups and privacy","Yedekler ve gizlilik")) { Text(store.l("JSON includes all local ledger data. CSV includes transactions only. Export JSON before changing app identifiers or reinstalling.","JSON tüm yerel bütçe verilerini içerir. CSV yalnızca işlemleri içerir. Paket kimliği değişiminden veya yeniden yüklemeden önce JSON dışa aktar.")) }
             Link(destination:URL(string:"https://github.com/2xytalha/Loglet/issues/new")!) { MenuTile(title:store.l("Feedback and bugs","Geri bildirim ve hatalar"),symbol:"bubble.left.and.bubble.right",color:.teal) }
         }.navigationTitle(store.l("Help and guide","Yardım ve rehber"))
     }
@@ -398,21 +404,6 @@ struct ColorPalettePicker: View {
                 }
             }
         }.padding(.vertical,6)
-    }
-}
-struct DemoNotice: ViewModifier {
-    @EnvironmentObject var store: Store
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge:.bottom,spacing:0) {
-            if store.demoMode {
-                HStack(spacing:6) {
-                    Image(systemName:"flask.fill")
-                    Text(store.l("DEMO · Sample data","DEMO · Örnek veri")).fontWeight(.semibold)
-                }.font(.caption2).foregroundStyle(.orange).frame(maxWidth:.infinity).padding(.vertical,7)
-                 .background(Color(uiColor:.secondarySystemGroupedBackground))
-                 .overlay(alignment:.top) { Divider() }
-            }
-        }
     }
 }
 struct DeveloperAvatar: View {
@@ -743,6 +734,8 @@ struct VersionHistory: View {
     @EnvironmentObject var store: Store
     var body: some View {
         List {
+            Section("1.5.1") { MenuTile(title:store.t("restore"),symbol:"externaldrive.badge.checkmark",color:.blue); Text(store.l("Backup import and restore improvements.","Yedek içe aktarma ve geri yükleme iyileştirmeleri.")) }
+            Section("1.5.0") { MenuTile(title:store.l("Color palettes and unified menus","Renk paletleri ve tutarlı menüler"),symbol:"paintpalette",color:.purple) }
             Section("1.4.0") { MenuTile(title:store.l("Color palettes and unified menus","Renk paletleri ve tutarlı menüler"),symbol:"paintpalette",color:.purple); Text(store.l("New onboarding, transaction places, wishlist and subscription improvements.","Yeni ilk kurulum, işlem konumları, istek listesi ve abonelik iyileştirmeleri.")) }
             Section("1.3.0") {
                 Label(store.l("New dashboard and grouped menus","Yeni ana ekran ve gruplandırılmış menüler"),systemImage:"sparkles")

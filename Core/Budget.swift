@@ -193,37 +193,7 @@ public extension Ledger {
         }
         extras = ex
     }
-    static func demo(from original: Ledger, today: Date = Date(), calendar: Calendar = .current) -> Ledger {
-        var l = Ledger(); l.settings = original.settings; l.settings.onboarded = true
-        if l.settings.budget == 0 { l.settings.budget = l.settings.currency == "TRY" ? 25000 : 2000 }
-        let scale = l.settings.budget / 1000
-        var ex = BudgetExtras()
-        let cash = Wallet(name: "Cash", opening: 0), bank = Wallet(name: "Bank", opening: l.settings.budget)
-        ex.wallets = [cash, bank]
-        ex.goals = [Goal(name: "Holiday", target: l.settings.budget, saved: Money.rounded(l.settings.budget / 3))]
-        ex.debts = [Debt(name: "Example", total: Money.rounded(l.settings.budget / 5), paid: Money.rounded(l.settings.budget / 10))]
-        for offset in 0..<365 {
-            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
-            if calendar.component(.day, from: date) == 1 { l.entries.append(Entry(amount: Money.rounded(l.settings.budget), category: .other, note: "Sample income", date: date, kind: .income, walletID: bank.id)) }
-            for _ in 0..<Int.random(in: 0...3) {
-                let c = Category.allCases.randomElement() ?? .other
-                let amount = max(Decimal(string:"0.01")!, Money.rounded(Decimal(Int.random(in: 3...35)) * scale))
-                l.entries.append(Entry(amount: amount, category: c, date: date, walletID: Bool.random() ? bank.id : cash.id))
-            }
-        }
-        let sampleCategory = CustomCategory(name: "Coffee", symbol: "cup.and.saucer", color: "orange")
-        ex.customCategories = [sampleCategory]
-        let sampleAmount = max(Decimal(string:"0.01")!, Money.rounded(l.settings.budget / 100))
-        let next = calendar.date(byAdding: .day, value: 5, to: today) ?? today
-        var sub = PaymentPlan(name:"Music",amount:sampleAmount,category:.fun,walletID:bank.id,next:next)
-        sub.subscription = true
-        var installment = PaymentPlan(name:"Laptop",amount:sampleAmount,category:.shopping,walletID:bank.id,next:next)
-        installment.remaining = 4; installment.installmentCount = 4; installment.installmentTotal = sampleAmount * 4
-        ex.plans = [sub,installment]
-        if !l.entries.isEmpty { l.entries[0].tags = ["Sample"]; ex.favorites = [FavoriteEntry(entry:l.entries[0])] }
-        l.extras = ex
-        return l
-    }
+
 }
 
 public struct CustomCategory: Codable, Identifiable, Equatable {

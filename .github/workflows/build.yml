@@ -53,6 +53,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Loglet-unsigned-arm64
+      - name: Update historical bilingual release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for notes in Docs/releases/v*.md; do
+            tag="$(basename "$notes" .md)"
+            gh release edit "$tag" --notes-file "$notes"
+          done
       - name: Publish verified build
         env:
           GH_TOKEN: ${{ github.token }}

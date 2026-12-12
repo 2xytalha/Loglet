@@ -1,68 +1,121 @@
 <div align="center">
 
-<img src="Brand/banner.jpg" alt="Loglet — Your money, simply logged" width="100%">
+<img src="Brand/banner.jpg" alt="Loglet" width="100%">
 
-**A private, offline-first manual budget tracker for iPhone.**
+**Your money, simply logged.**
 
-[English](README.md) · [Türkçe](README.tr.md) · [Release notes](RELEASE_NOTES.md)
+Native, private and offline-first manual budget tracker for iPhone.
+
+[![iOS](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://www.apple.com/ios/)
+[![SwiftUI](https://img.shields.io/badge/SwiftUI-Native-F05138?logo=swift&logoColor=white)](https://developer.apple.com/swiftui/)
+[![Version](https://img.shields.io/github/v/release/2xytalha/Loglet?color=216e4f&label=release)](https://github.com/2xytalha/Loglet/releases)
+[![Build](https://github.com/2xytalha/Loglet/actions/workflows/build.yml/badge.svg)](https://github.com/2xytalha/Loglet/actions/workflows/build.yml)
+
+[**Download IPA**](https://github.com/2xytalha/Loglet/releases/latest) · [Changelog](CHANGELOG.md) · [Türkçe](README.tr.md)
 
 </div>
 
 ## Overview
 
-Loglet is built for people who want to understand their spending without connecting a bank, creating an account, seeing ads, or paying a subscription. No backend, analytics or third-party SDKs.
+Loglet helps you understand where your money goes without linking a bank account. Set a budget and payday, log your income and expenses, plan upcoming payments and review your spending.
+
+**Free, open source, with no ads, accounts, subscriptions or analytics.**
+
+| 12 languages | 9 accent themes | Offline-first |
+| :---: | :---: | :---: |
+| Switch inside the app | System, light or dark | Financial records stay on your device |
+
+## How it works
+
+| Step | Action |
+| :--- | :--- |
+| Set a budget | Choose your monthly budget, currency and cycle day. |
+| Log a transaction | Enter an amount, category and optional note, place, tags or receipt. |
+| Review spending | See remaining budget, daily allowance, history and charts. |
+| Plan ahead | Manage wallets, recurring payments, installments, debts and savings goals. |
+| Back up | Export JSON for full ledger restore or CSV for transaction transfer. |
 
 ## Features
 
-- Remaining budget, spending and daily allowance at a glance.
-- Quick manual expense and extra-income entry, eight categories, optional note and date.
-- Searchable transaction history, editing, swipe to delete and undo of the most recent deletion.
-- Payday-based cycles (days 1–31; shorter months use the last day).
-- Daily bar chart and category breakdown for past and current cycles.
-- Local SwiftData storage; full JSON backup and restore; CSV entry export and duplicate-ID-safe import.
-- Display currency, system/light/dark appearance, in-app language selection, amount hiding on dashboard, history and reports.
-- 12 languages: English, Turkish, German, French, Spanish, Italian, Portuguese, Russian, Simplified Chinese, Japanese, Korean and Arabic (RTL layout).
+| | |
+| :--- | :--- |
+| **Budget & daily tracking** <br> Payday-based cycles, daily allowance, no-spend goal, quick entries and savings insights. | **Transactions** <br> Custom categories, tags, favorites, receipts, offline OCR, manual places, refunds, split expenses, bulk actions and recently deleted. |
+| **Plan your finances** <br> Wallets, recurring payments, subscriptions, installments, goals, debts, category limits, rollover, wishlist and cancellation simulator. | **Reports** <br> Spending charts, calendar, heatmap, comparisons, custom periods, estimates, top expenses, PDF export and Wrapped. |
+| **Privacy & backups** <br> Local SwiftData storage, JSON/CSV transfer, local snapshots, optional biometric lock and privacy cover. | **Made for iPhone** <br> Native SwiftUI, iOS 26 Liquid Glass where supported, 9 accents, light/dark mode, haptics, 12 languages and Arabic RTL. |
 
-## Build and install
+### Nine accent themes
 
-Run `bash Scripts/prepare-brand.sh` on macOS to prepare the icon, then open `Loglet.xcodeproj` in Xcode 26 (or newer). Deployment target: iOS 17. Select a signing team and run on an iPhone or simulator. The project has no external dependencies. `swift test` runs the standalone financial core tests on Linux or macOS.
+`Green` · `Blue` · `Purple` · `Orange` · `Pink` · `Ocean` · `Midnight` · `Sunset` · `Lavender`
 
-The [GitHub Actions workflow](.github/workflows/build.yml) runs the core tests, prepares the approved icon and builds a single unsigned arm64 device IPA. Successful main builds are published to [Releases](https://github.com/2xytalha/Loglet/releases). Sideloading requires a compatible signing method such as SideStore.
+## Languages
 
-Shared [2xytalha AltStore/SideStore source](https://raw.githubusercontent.com/2xytalha/my-webpage/main/sideload/source.json). Loglet is not yet registered in the catalog; registration should happen only after a real downloadable release exists.
+| | | |
+| :--- | :--- | :--- |
+| 🇹🇷 Türkçe | 🇬🇧 English | 🇨🇳 简体中文 |
+| 🇯🇵 日本語 | 🇸🇦 العربية | 🇩🇪 Deutsch |
+| 🇪🇸 Español | 🇵🇹 Português | 🇫🇷 Français |
+| 🇮🇹 Italiano | 🇰🇷 한국어 | 🇷🇺 Русский |
 
-## Data and privacy
+## Sideloading
 
-The app does not connect to a bank or send data to a developer-operated server. Data is stored locally in SwiftData. JSON restores the entire ledger and settings, replacing current data after confirmation; CSV transfers transactions only and merges new IDs. CSV uses `id,date,amount,category,note,kind`, ISO 8601 dates and dot-decimal amounts. Import a backup only from a trusted source. Keep a backup before deleting the app or restoring data. Currency changes only the display denomination, without conversion; changing the budget/cycle setting applies to the historical report boundaries too. Amount hiding is a display feature, not an authentication lock.
+Requires iOS 17 or later and [AltStore Classic](https://altstore.io/) or [SideStore](https://sidestore.io/).
 
-## Development status
+### Add the shared source
 
-Core unit tests run locally; Xcode compilation, device interaction, real-device persistence, accessibility, RTL layout and translations still need Apple-platform verification. Recurring bills, installments, widgets, Shortcuts, rollover, multi-wallets, custom categories, biometric lock and notifications are future enhancements, not included in this MVP.
+Open **Sources → +** and add the shared **2xytalha** source. Loglet is eligible for the catalog from v1.5.1, once its verified IPA is published and the catalog refresh completes.
 
-## License
+```text
+https://raw.githubusercontent.com/2xytalha/my-webpage/main/sideload/source.json
+```
 
-MIT (chosen as a proposed default for this new project). © 2026 Talha Ateş.
+[Shared source file](https://raw.githubusercontent.com/2xytalha/my-webpage/main/sideload/source.json) · [Catalog information](https://github.com/2xytalha/my-webpage/tree/main/sideload)
 
-[Developer: 2xytalha](https://github.com/2xytalha)
+The shared source is not for AltStore PAL.
 
-**No ads. No subscriptions. Just code.**
+### Install the IPA manually
 
-## 1.1 planning tools
+1. Download the latest `Loglet-v<version>-unsigned.ipa` from [Releases](https://github.com/2xytalha/Loglet/releases).
+2. In AltStore Classic or SideStore, open **My Apps → +** and choose the file.
+3. Keep the same bundle identifier (`com.talhaates.loglet`) and compatible signing identity when updating.
 
-Recurring transactions, installments, wallets, savings and debt, category limits, optional rollover, calendar, calculator, analytics and PDF exports. Demo mode is temporary and does not change your real ledger. CSV remains transaction-only; JSON backs up planning data.
+The IPA must be signed before installation. v1.0–1.1 used a different bundle identifier; export JSON before moving from those versions.
 
-### Migration to 1.2
+## Backups
 
-The bundle identifier is now `com.talhaates.loglet`. Export JSON from the old app and import it in the new one. Local receipt attachments are included in JSON, not CSV. Weekly summaries are scheduled from the most recent app session.
+- JSON includes the financial ledger, in-ledger settings, planning data and receipt attachments. Restore from onboarding or **Settings → Data → Import file**; review the backup before replacing records.
+- CSV merges transaction IDs without duplicating existing records; receipt attachments, planning data and other metadata are not included.
+- Keep an external JSON copy before uninstalling. Local snapshots remain inside the app sandbox. A full restore preserves a local copy of the previous stored ledger first.
 
-### 1.3.0
+Currency changes do not convert amounts. Forecasts and savings estimates are informational. OCR suggestions need review. Weekly notifications reflect the most recent app session.
 
-Redesigned dashboard, language direction reset, named category colors, offline savings insights, wishlist, budget/payday countdown, themes, reduced-motion-aware counters, haptics switch, quick entries, subscription savings simulation, interactive daily chart, top ten expenses, local backup reminders, manual GitHub update check and release history. The update check is opt-in and sends no financial data.
+## Build from source
 
-### 1.4.0
+On macOS with Xcode 26 or later:
 
-Optional transaction places are stored locally and included in JSON and CSV. The developer avatar is bundled by CI (no runtime network request). Source builds without the avatar show initials.
+```bash
+git clone https://github.com/2xytalha/Loglet.git
+cd Loglet
+bash Scripts/prepare-brand.sh
+swift test
+open Loglet.xcodeproj
+```
 
-## 1.5.0 — Design refinement
+Select your signing team to run on a physical iPhone. The [GitHub Actions workflow](.github/workflows/build.yml) tests the financial core and builds a single unsigned arm64 device IPA. No simulator IPA is produced. Developer avatar is bundled during CI.
 
-Updated app identity, consistent Plan and Settings detail screens, and migration from the retired Forest accent to Green. No new finance features.
+## Privacy
+
+Loglet has no developer-operated backend and does not connect to a bank. Financial data is stored on-device. The manual update check contacts GitHub without sending ledger data. Notification and authentication permissions are optional.
+
+## Feedback
+
+Use [GitHub Issues](https://github.com/2xytalha/Loglet/issues) with your app/iOS version and steps to reproduce. Do not include private financial records or credentials.
+
+## Developer
+
+**Talha Ateş**
+
+[GitHub](https://github.com/2xytalha) · [Website](https://talhaates.qd.je) · [MIT license](LICENSE)
+
+---
+
+<div align="center">No ads. No subscriptions. Just code.</div>

@@ -14,8 +14,6 @@ import UserNotifications
     @Published private(set) var ledger = Ledger()
     @Published var error = false
     @Published var deleted: Entry?
-    @Published private(set) var demoMode = false
-    private var realLedger: Ledger?
     private let context: ModelContext
     private var record: SavedLedger?
     init(context: ModelContext) {
@@ -24,22 +22,16 @@ import UserNotifications
     }
     private var readOnly = false
     @discardableResult func save(_ new: Ledger) -> Bool {
-        if demoMode { do { ledger = try new.validated(); return true } catch { self.error = true; return false } }
         guard !readOnly else { error = true; return false }
-        do { let data = try Transfer.json(new.validated()); if let record { record.payload = data } else { let item = SavedLedger(payload: data); context.insert(item); record = item }; try context.save(); ledger = new; LocalSnapshots.writeDaily(new); refreshWeeklyNotification(); return true }
+        do { let validated = try new.validated(); let data = try Transfer.json(validated); if let record { record.payload = data } else { let item = SavedLedger(payload: data); context.insert(item); record = item }; try context.save(); ledger = validated; LocalSnapshots.writeDaily(validated); refreshWeeklyNotification(); return true }
         catch { context.rollback(); record = try? context.fetch(FetchDescriptor<SavedLedger>()).first; self.error = true; return false }
     }
     func changeExtras(_ change: (inout BudgetExtras) -> Void) { var next = ledger; var ex = next.options; change(&ex); next.extras = ex; save(next) }
     func refreshPlans() { var next = ledger; next.postDue(); if next != ledger { save(next) } }
-    func toggleDemo() {
-        if demoMode { if let realLedger { ledger = realLedger }; self.realLedger = nil; demoMode = false }
-        else { realLedger = ledger; ledger = Ledger.demo(from: ledger); demoMode = true }
-        deleted = nil
-    }
     func settings(_ change: (inout BudgetSettings) -> Void) { var next = ledger; change(&next.settings); save(next) }
     func upsert(_ entry: Entry) -> Bool { var next = ledger; if let i = next.entries.firstIndex(where: {$0.id == entry.id}) { next.entries[i] = entry } else { next.entries.append(entry) }; let before = Summary(ledger: ledger).available
         let result = save(next)
-        if result && !demoMode && UserDefaults.standard.bool(forKey: "budgetWarnings") && before >= 0 && Summary(ledger: next).available < 0 {
+        if result && UserDefaults.standard.bool(forKey: "budgetWarnings") && before >= 0 && Summary(ledger: next).available < 0 {
             let content = UNMutableNotificationContent(); content.title = l("Budget limit reached", "Bütçe limiti aşıldı"); content.body = l("Review your spending in Loglet.", "Loglet'te harcamalarını gözden geçir."); content.sound = .default
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "loglet-limit", content: content, trigger: nil))
         }
@@ -50,7 +42,7 @@ import UserNotifications
     func restoreTrash(_ id: UUID) { var next = ledger; next.restoreEntry(id); save(next) }
     func purgeTrash() { var next = ledger; var ex = next.options; let before = ex.trash; ex.trash = ex.trash?.filter { Date().timeIntervalSince($0.removed) < 30*86400 }; if before != ex.trash { next.extras = ex; save(next) } }
     func refreshWeeklyNotification() {
-        guard !demoMode, UserDefaults.standard.bool(forKey:"weeklySummary") else { return }
+        guard UserDefaults.standard.bool(forKey:"weeklySummary") else { return }
         let cal = Calendar.current
         let start = cal.date(byAdding:.day,value:-6,to:cal.startOfDay(for:Date())) ?? Date()
         let total = ledger.entries.filter {$0.kind == .expense && $0.date >= start && $0.date <= Date()}.reduce(Decimal.zero) {$0+$1.amount}
@@ -62,7 +54,26 @@ import UserNotifications
     }
     func categoryName(_ entry: Entry) -> String { if let id = entry.customCategoryID, let cat = ledger.options.customCategories?.first(where: {$0.id == id}) { return cat.name }; return t(entry.category.rawValue) }
     func customCategory(_ entry: Entry) -> CustomCategory? { ledger.options.customCategories?.first { $0.id == entry.customCategoryID } }
-    func merge(_ entries: [Entry]) { var next = ledger; let ids = Set(next.entries.map(\.id)); next.entries += entries.filter {!ids.contains($0.id)}; save(next) }
+    @discardableResult func merge(_ entries: [Entry]) -> Bool {
+        var next = ledger; let ids = Set(next.entries.map(\.id))
+        next.entries += entries.filter {!ids.contains($0.id)}
+        next.settings.onboarded = true
+        return save(next)
+    }
+    // Full restore is explicit. Preserve the current stored bytes before replacing them.
+    @discardableResult func restore(_ incoming: Ledger) -> Bool {
+        do {
+            var next = try incoming.validated()
+            next.settings.onboarded = true
+            guard !readOnly || record != nil else { error = true; return false }
+            if let record { try LocalSnapshots.preserveBeforeRestore(record.payload) }
+            let previousReadOnly = readOnly
+            readOnly = false
+            if save(next) { deleted = nil; return true }
+            readOnly = previousReadOnly
+            return false
+        } catch { self.error = true; return false }
+    }
     var language: String { let selected = ledger.settings.language; return selected == "system" ? (Bundle.main.preferredLocalizations.first ?? "en") : selected }
     var direction: LayoutDirection { Locale.Language(identifier: language).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight }
     var haptics: Bool { ledger.options.haptics ?? true }
@@ -99,11 +110,11 @@ struct RootView: View {
     var body: some View {
         Group { if store.ledger.settings.onboarded {
             TabView {
-                NavigationStack { Dashboard(hidden: $hidden, add: { editor = EntryDraft() }, edit: { editor = EntryDraft(entry: $0) }, quick: { editor = EntryDraft(entry: $0, isCopy: true) }).modifier(DemoNotice()) }.tabItem { Label(store.t("home"), systemImage: "house") }
-                NavigationStack { History(edit: { editor = EntryDraft(entry: $0) }, add: { editor = EntryDraft() }, hidden: hidden).modifier(DemoNotice()) }.tabItem { Label(store.t("history"), systemImage: "list.bullet.rectangle") }
-                NavigationStack { Reports(hidden: hidden).modifier(DemoNotice()) }.tabItem { Label(store.t("reports"), systemImage: "chart.bar.xaxis") }
-                NavigationStack { FinanceHub().modifier(DemoNotice()) }.tabItem { Label(store.l("Plan", "Plan"), systemImage: "wallet.bifold") }
-                NavigationStack { SettingsView().modifier(DemoNotice()) }.tabItem { Label(store.t("settings"), systemImage: "gearshape") }
+                NavigationStack { Dashboard(hidden: $hidden, add: { editor = EntryDraft() }, edit: { editor = EntryDraft(entry: $0) }, quick: { editor = EntryDraft(entry: $0, isCopy: true) }) }.tabItem { Label(store.t("home"), systemImage: "house") }
+                NavigationStack { History(edit: { editor = EntryDraft(entry: $0) }, add: { editor = EntryDraft() }, hidden: hidden) }.tabItem { Label(store.t("history"), systemImage: "list.bullet.rectangle") }
+                NavigationStack { Reports(hidden: hidden) }.tabItem { Label(store.t("reports"), systemImage: "chart.bar.xaxis") }
+                NavigationStack { FinanceHub() }.tabItem { Label(store.l("Plan", "Plan"), systemImage: "wallet.bifold") }
+                NavigationStack { SettingsView() }.tabItem { Label(store.t("settings"), systemImage: "gearshape") }
             }.safeAreaInset(edge: .bottom) { if store.deleted != nil { HStack { Text(store.t("deleted")); Spacer(); Button(store.t("undo")) { store.undo() }.fontWeight(.semibold); Button { store.deleted = nil } label: { Image(systemName: "xmark").padding(6) }.accessibilityLabel(store.t("close")) }.font(.subheadline).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal) } }
             .sheet(item: $editor) { EntryEditor(draft: $0).environment(\.locale,store.locale).environment(\.layoutDirection,store.direction) }
         } else { Onboarding() } }.onAppear { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() }.onChange(of: phase) { _, value in if value == .active { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() } }
@@ -115,6 +126,7 @@ struct Onboarding: View {
     @State private var amount = ""
     @State private var step = 0
     @State private var appeared = false
+    @State private var restoring = false
     @FocusState private var focused: Bool
     var body: some View {
         ScrollView {
@@ -138,6 +150,7 @@ struct Onboarding: View {
                         MenuTile(title:store.t("privateNote"),symbol:"lock.shield",color:.teal)
                     }.padding(18).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:22))
                     Button { advance(1) } label: { Label(store.t("continue"),systemImage:"arrow.forward").frame(maxWidth:.infinity).padding(8) }.modifier(NativeActionStyle()).controlSize(.large)
+                    Button { restoring = true } label: { MenuTile(title:store.t("restore"),symbol:"square.and.arrow.down",color:.blue) }.buttonStyle(.plain)
                 } else {
                     VStack(alignment:.leading,spacing:14) {
                         Text(store.t("monthlyBudget")).font(.largeTitle.bold())
@@ -162,6 +175,7 @@ struct Onboarding: View {
             .opacity(appeared ? 1 : 0).offset(y:appeared ? 0 : 10)
         }.background(Color(uiColor:.systemGroupedBackground)).scrollDismissesKeyboard(.interactively)
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration:0.35)) { appeared = true } }
+        .sheet(isPresented:$restoring) { NavigationStack { BackupImportView().toolbar { ToolbarItem(placement:.cancellationAction) { Button(store.t("close")) { restoring = false } } } } }
     }
     func advance(_ target:Int) { withAnimation(reduceMotion ? nil : .easeInOut(duration:0.25)) { step = target }; store.selectionFeedback() }
 }

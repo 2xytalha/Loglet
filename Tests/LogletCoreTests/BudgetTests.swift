@@ -12,14 +12,6 @@ final class BudgetTests: XCTestCase {
 
 
 extension BudgetTests {
-    func testDemoDoesNotMutateOriginal() {
-        var original = Ledger()
-        original.settings.budget = 1000
-        let demo = Ledger.demo(from: original)
-        XCTAssertTrue(original.entries.isEmpty)
-        XCTAssertFalse(demo.entries.isEmpty)
-        XCTAssertNoThrow(try demo.validated())
-    }
     func testPlanPostsOnce() {
         var l = Ledger(); var ex = BudgetExtras()
         let now = Date()
@@ -86,5 +78,41 @@ extension BudgetTests {
         XCTAssertEqual(migrated.options.accent,"green")
         XCTAssertEqual(migrated.entries,[e])
         XCTAssertEqual(try Transfer.decodeJSON(Transfer.json(ledger)).options.accent,"green")
+    }
+}
+
+extension BudgetTests {
+    func testFullBackupImportWithBOMAndPlanning() throws {
+        var ledger = Ledger()
+        ledger.settings.budget = 2500
+        ledger.settings.language = "tr"
+        ledger.settings.currency = "TRY"
+        ledger.settings.onboarded = true
+        var extras = BudgetExtras()
+        let wallet = Wallet(name:"Cash",opening:100)
+        extras.wallets = [wallet]
+        extras.goals = [Goal(name:"Travel",target:1000,saved:250)]
+        extras.wishlist = [WishItem(name:"Book",price:20)]
+        var entry = Entry(amount:42,category:.food,note:"Lunch",date:date(2026,12,12),walletID:wallet.id)
+        entry.location = "Cafe"; entry.tags = ["Lunch"]; entry.receipt = ReceiptFile(name:"test.jpg",data:Data([1,2,3]))
+        extras.favorites = [FavoriteEntry(entry:entry)]
+        ledger.extras = extras; ledger.entries = [entry]
+        var bytes = Data([0xEF,0xBB,0xBF]); bytes.append(try Transfer.json(ledger))
+        guard case .ledger(let loaded) = try Transfer.decodeBackup(bytes) else { return XCTFail("Expected JSON") }
+        XCTAssertEqual(loaded,ledger)
+    }
+    func testBackupFormatDetectionAndLegacyJSON() throws {
+        let id = UUID()
+        let old = """
+        {"version":1,"settings":{"budget":1000,"cycleDay":1,"currency":"TRY","language":"tr","theme":"system","onboarded":true},"entries":[{"id":"\(id.uuidString)","amount":50,"category":"food","note":"old","date":"2026-12-12T00:00:00Z","kind":"expense"}]}
+        """
+        guard case .ledger(let ledger) = try Transfer.decodeBackup(Data(old.utf8)) else { return XCTFail("Expected ledger") }
+        XCTAssertEqual(ledger.entries.first?.id,id)
+        XCTAssertNil(ledger.extras)
+        let csv = "id,date,amount,category,note,kind\n\(id.uuidString),2026-12-12T00:00:00Z,50,food,old,expense\n\n"
+        guard case .transactions(let entries) = try Transfer.decodeBackup(Data(csv.utf8)) else { return XCTFail("Expected CSV") }
+        XCTAssertEqual(entries,ledger.entries)
+        XCTAssertThrowsError(try Transfer.decodeBackup(Data("{}".utf8)))
+        XCTAssertThrowsError(try Transfer.decodeBackup(Data("".utf8)))
     }
 }

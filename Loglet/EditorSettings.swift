@@ -157,12 +157,9 @@ struct ExportDocument: FileDocument {
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @State private var budget = ""
-    @State private var importing = false
     @State private var exporting = false
     @State private var document = ExportDocument()
     @State private var exportType: UTType = .json
-    @State private var pending: Ledger?
-    @State private var confirmRestore = false
     @State private var confirmErase = false
     @State private var confirmCurrency = false
     @State private var pendingCurrency = ""
@@ -190,18 +187,99 @@ struct SettingsView: View {
             NavigationLink { FavoritesView(select:nil) } label: { MenuTile(title:store.l("Favorites","Favoriler"),symbol:"star",color:.yellow) }
             NavigationLink { TrashView() } label: { MenuTile(title:store.l("Recently deleted","Son silinenler"),symbol:"trash",color:.red) }
         }
-        Section { Button { export(.json) } label: { MenuTile(title:store.t("exportJSON"),symbol:"square.and.arrow.up",color:.blue) }; Button { export(.commaSeparatedText) } label: { MenuTile(title:store.t("exportCSV"),symbol:"tablecells",color:.green) }; Button { importing = true } label: { MenuTile(title:store.t("import"),symbol:"square.and.arrow.down",color:.purple) }; NavigationLink { SnapshotsView() } label: { MenuTile(title:store.l("Local backups","Yerel yedekler"),symbol:"externaldrive",color:.blue) }; Button(role:.destructive) { confirmErase = true } label: { MenuTile(title:store.t("erase"),symbol:"trash",color:.red,destructive:true) } } header: { Text(store.t("data")) } footer: { Text(store.t("transferDetail")) }
+        Section { Button { export(.json) } label: { MenuTile(title:store.t("exportJSON"),symbol:"square.and.arrow.up",color:.blue) }; Button { export(.commaSeparatedText) } label: { MenuTile(title:store.t("exportCSV"),symbol:"tablecells",color:.green) }; NavigationLink { BackupImportView() } label: { MenuTile(title:store.t("import"),symbol:"square.and.arrow.down",color:.purple) }; NavigationLink { SnapshotsView() } label: { MenuTile(title:store.l("Local backups","Yerel yedekler"),symbol:"externaldrive",color:.blue) }; Button(role:.destructive) { confirmErase = true } label: { MenuTile(title:store.t("erase"),symbol:"trash",color:.red,destructive:true) } } header: { Text(store.t("data")) } footer: { Text(store.t("transferDetail")) }
         Section(store.l("Support", "Destek")) {
             NavigationLink { LogletHelp() } label: { MenuTile(title:store.l("Help and guide","Yardım ve rehber"),symbol:"questionmark.circle",color:.teal) }
             Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { MenuTile(title:store.l("Feedback and bugs","Geri bildirim ve hatalar"),symbol:"bubble.left.and.bubble.right",color:.teal) }
         }
         Section(store.t("about")) { NavigationLink { UpdatesView() } label: { MenuTile(title:store.l("Check for updates","Güncelleme kontrolü"),symbol:"arrow.triangle.2.circlepath",color:.blue) }; NavigationLink { VersionHistory() } label: { MenuTile(title:store.l("Version history","Sürüm geçmişi"),symbol:"clock.arrow.circlepath",color:.purple) }; NavigationLink { LogletDeveloper() } label: { HStack { MenuTile(title:store.l("Developer","Geliştirici"),symbol:"person.crop.circle",color:.indigo); Text("Talha Ateş").font(.subheadline).foregroundStyle(.secondary) } }; HStack { MenuTile(title:"Loglet",symbol:"info.circle",color:.gray); Text(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0").font(.subheadline).foregroundStyle(.secondary) }; Text(store.l("No ads. No subscriptions. Just code.","Reklam yok. Abonelik yok. Sadece kod.")).font(.footnote).foregroundStyle(.secondary) }
-    }.navigationTitle(store.t("settings")).onAppear { refreshBudget() }.fileExporter(isPresented: $exporting, document: document, contentType: exportType, defaultFilename: "Loglet-\(String(Date().ISO8601Format().prefix(10)))") { if case .failure = $0 { store.error = true } }.fileImporter(isPresented: $importing, allowedContentTypes: [.json, .commaSeparatedText]) { result in
-        do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; let data = try Data(contentsOf: url); if url.pathExtension.lowercased() == "csv" { store.merge(try Transfer.decodeCSV(data)) } else { pending = try Transfer.decodeJSON(data); confirmRestore = true } } catch { store.error = true }
-    }.alert(store.t("restore"), isPresented: $confirmRestore) { Button(store.t("cancel"), role: .cancel) { pending = nil }; Button(store.t("restore"), role: .destructive) { if var pending { pending.settings.onboarded = true; if store.save(pending) { store.deleted = nil; refreshBudget() } }; pending = nil } } message: { Text(store.t("restoreDetail")) }
-    .alert(store.t("erase"), isPresented: $confirmErase) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("erase"), role: .destructive) { var next = Ledger(); next.settings = store.ledger.settings; if store.save(next) { store.deleted = nil; if !store.demoMode { LocalSnapshots.clear() } } } } message: { Text(store.t("eraseDetail")) }
+    }.navigationTitle(store.t("settings")).onAppear { refreshBudget() }.fileExporter(isPresented: $exporting, document: document, contentType: exportType, defaultFilename: "Loglet-\(String(Date().ISO8601Format().prefix(10)))") { if case .failure = $0 { store.error = true } }
+    .alert(store.t("erase"), isPresented: $confirmErase) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("erase"), role: .destructive) { var next = Ledger(); next.settings = store.ledger.settings; if store.save(next) { store.deleted = nil; LocalSnapshots.clear() } } } message: { Text(store.t("eraseDetail")) }
     .alert(store.t("currency"), isPresented: $confirmCurrency) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("continue")) { store.settings { $0.currency = pendingCurrency } } } message: { Text(store.t("currencyDetail")) }
     }
     func refreshBudget() { budget = NSDecimalNumber(decimal: store.ledger.settings.budget).stringValue.replacingOccurrences(of: ".", with: store.locale.decimalSeparator ?? ".") }
     func export(_ type: UTType) { do { exportType = type; document = ExportDocument(data: type == .json ? try Transfer.json(store.ledger) : Transfer.csv(store.ledger.entries)); exporting = true } catch { store.error = true } }
+}
+
+
+// The file picker has no competing alert. A successfully decoded backup stays in
+// this dedicated preview until the user explicitly applies it.
+struct BackupImportView: View {
+    @EnvironmentObject var store: Store
+    @State private var picking = false
+    @State private var loading = false
+    @State private var pending: ImportedBackup?
+    @State private var filename = ""
+    @State private var failure = false
+    @State private var completed = false
+
+    var body: some View {
+        List {
+            Section {
+                Button { picking = true } label: { MenuTile(title:store.t("import"),symbol:"doc.badge.plus",color:.blue) }.disabled(loading)
+                Text(store.t("transferDetail")).font(.footnote).foregroundStyle(.secondary)
+                if loading { ProgressView().frame(maxWidth:.infinity) }
+                if failure { Label(store.t("errorDetail"),systemImage:"exclamationmark.triangle").foregroundStyle(.red).font(.subheadline) }
+                if completed { Label(store.t("done"),systemImage:"checkmark.circle.fill").foregroundStyle(.green) }
+            }
+            if let pending {
+                Section {
+                    MenuTile(title:filename,symbol:"doc.text",color:.blue)
+                    switch pending {
+                    case .ledger(let ledger):
+                        LabeledContent(store.l("Transactions","İşlemler"),value:String(ledger.entries.count))
+                        LabeledContent(store.t("monthlyBudget"),value:ledger.settings.budget.formatted(.currency(code:ledger.settings.currency).locale(store.locale)))
+                        Text(store.t("restoreDetail")).font(.footnote).foregroundStyle(.secondary)
+                        Button { apply(pending) } label: { MenuTile(title:store.t("restore"),symbol:"arrow.counterclockwise",color:.orange) }.buttonStyle(.plain)
+                    case .transactions(let entries):
+                        let ids = Set(store.ledger.entries.map(\.id))
+                        LabeledContent(store.l("Transactions","İşlemler"),value:String(entries.filter {!ids.contains($0.id)}.count))
+                        Text(store.t("transferDetail")).font(.footnote).foregroundStyle(.secondary)
+                        Button { apply(pending) } label: { MenuTile(title:store.t("import"),symbol:"square.and.arrow.down",color:.blue) }.buttonStyle(.plain)
+                    }
+                    Button(store.t("cancel"),role:.cancel) { self.pending = nil }
+                }
+            }
+        }.navigationTitle(store.t("restore"))
+        .fileImporter(isPresented:$picking,allowedContentTypes:[.json,.commaSeparatedText,.plainText,.data]) { result in
+            switch result {
+            case .success(let url):
+                pending = nil; failure = false; completed = false; loading = true
+                filename = url.lastPathComponent
+                Task { @MainActor in
+                    defer { loading = false }
+                    do {
+                        let data = try await Task.detached(priority:.userInitiated) { try BackupFileReader.read(url) }.value
+                        pending = try Transfer.decodeBackup(data)
+                    } catch { failure = true }
+                }
+            case .failure(let error):
+                let nsError = error as NSError
+                if !(nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) { failure = true }
+            }
+        }
+    }
+    func apply(_ backup: ImportedBackup) {
+        let success: Bool
+        switch backup {
+        case .ledger(let ledger): success = store.restore(ledger)
+        case .transactions(let entries): success = store.merge(entries)
+        }
+        if success { pending = nil; completed = true; failure = false; store.successFeedback() }
+        else { failure = true }
+    }
+}
+enum BackupFileReader {
+    static func read(_ url: URL) throws -> Data {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        var coordinatorError: NSError?
+        var output: Result<Data,Error>?
+        NSFileCoordinator().coordinate(readingItemAt:url,options:[],error:&coordinatorError) { coordinatedURL in
+            output = Result { try Data(contentsOf:coordinatedURL) }
+        }
+        if let coordinatorError { throw coordinatorError }
+        guard let output else { throw CocoaError(.fileReadUnknown) }
+        return try output.get()
+    }
 }

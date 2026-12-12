@@ -1,9 +1,21 @@
 import Foundation
+public enum ImportedBackup {
+    case ledger(Ledger)
+    case transactions([Entry])
+}
 public enum Transfer {
+    public static func decodeBackup(_ data: Data) throws -> ImportedBackup {
+        guard var text = String(data:data,encoding:.utf8) else { throw LedgerError.invalid }
+        if text.first == "\u{FEFF}" { text.removeFirst() }
+        let normalized = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !normalized.isEmpty else { throw LedgerError.invalid }
+        if normalized.first == "{" { return .ledger(try decodeJSON(Data(normalized.utf8))) }
+        return .transactions(try decodeCSV(Data(normalized.utf8)))
+    }
     static let legacyHeader = ["id", "date", "amount", "category", "note", "kind"]
     static let header = legacyHeader + ["location"]
     public static func json(_ ledger: Ledger) throws -> Data { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; e.dateEncodingStrategy = .custom { date, encoder in var c = encoder.singleValueContainer(); try c.encode(formatDate(date)) }; return try e.encode(ledger) }
-    public static func decodeJSON(_ data: Data) throws -> Ledger { let d = JSONDecoder(); d.dateDecodingStrategy = .custom { decoder in let c = try decoder.singleValueContainer(); let value = try c.decode(String.self); guard let date = parseDate(value) else { throw LedgerError.invalid }; return date }; return try d.decode(Ledger.self, from: data).validated() }
+    public static func decodeJSON(_ data: Data) throws -> Ledger { let d = JSONDecoder(); d.dateDecodingStrategy = .custom { decoder in let c = try decoder.singleValueContainer(); let value = try c.decode(String.self); guard let date = parseDate(value) else { throw LedgerError.invalid }; return date }; let bytes = data.starts(with:[0xEF,0xBB,0xBF]) ? Data(data.dropFirst(3)) : data; return try d.decode(Ledger.self, from: bytes).validated() }
     public static func csv(_ entries: [Entry]) -> Data {
         let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         func quote(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
@@ -12,7 +24,7 @@ public enum Transfer {
     }
     public static func decodeCSV(_ data: Data) throws -> [Entry] {
         guard var s = String(data: data, encoding: .utf8) else { throw LedgerError.csv }; if s.first == "\u{FEFF}" { s.removeFirst() }
-        let rows = try parseRows(s); guard let columns = rows.first, columns == header || columns == legacyHeader else { throw LedgerError.csv }
+        let rows = try parseRows(s).filter { !($0.count == 1 && $0[0].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }; guard let columns = rows.first, columns == header || columns == legacyHeader else { throw LedgerError.csv }
         var ids = Set<UUID>(); return try rows.dropFirst().map { r in
             guard r.count == columns.count, let id = UUID(uuidString: r[0]), ids.insert(id).inserted, let date = parseDate(r[1]), let amount = Money.parse(r[2], locale: Locale(identifier: "en_US_POSIX")), Money.valid(amount), let cat = Category(rawValue: r[3]), let kind = EntryKind(rawValue: r[5]), r[4].count <= 500 else { throw LedgerError.csv }
             var entry = Entry(id: id, amount: amount, category: cat, note: r[4], date: date, kind: kind)
