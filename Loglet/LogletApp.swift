@@ -24,7 +24,7 @@ import UserNotifications
     }
     private var readOnly = false
     @discardableResult func save(_ new: Ledger) -> Bool {
-        if demoMode { do { ledger = try new.validated(); return true } catch { error = true; return false } }
+        if demoMode { do { ledger = try new.validated(); return true } catch { self.error = true; return false } }
         guard !readOnly else { error = true; return false }
         do { let data = try Transfer.json(new.validated()); if let record { record.payload = data } else { let item = SavedLedger(payload: data); context.insert(item); record = item }; try context.save(); ledger = new; return true }
         catch { context.rollback(); record = try? context.fetch(FetchDescriptor<SavedLedger>()).first; self.error = true; return false }
