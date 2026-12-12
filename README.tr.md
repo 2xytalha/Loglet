@@ -62,7 +62,7 @@ iOS 17 ve üzeri için [AltStore Classic](https://altstore.io/) veya [SideStore]
 
 ### Ortak kaynağı ekle
 
-**Sources / Kaynaklar → +** bölümüne ortak **2xytalha** adresini ekle. Loglet, v1.5.1 itibarıyla doğrulanmış IPA yayınlanıp katalog yenilendiğinde kaynakta yer alır.
+**Sources / Kaynaklar → +** bölümüne ortak **2xytalha** adresini ekle. Loglet, v1.5.2 itibarıyla doğrulanmış IPA yayınlanıp katalog yenilendiğinde kaynakta yer alır.
 
 ```text
 https://raw.githubusercontent.com/2xytalha/my-webpage/main/sideload/source.json

@@ -42,7 +42,7 @@ struct PrivacyGate<Content: View>: View {
                     Button(store.l("Unlock", "Kilidi aç")) { authenticate() }.buttonStyle(.borderedProminent).disabled(busy)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
             }
-            if phase != .active { Color(uiColor:.systemBackground).ignoresSafeArea().overlay { Text("Loglet").font(.title.bold()) }.zIndex(10) }
+            if phase != .active { Color(uiColor:.systemBackground).ignoresSafeArea().overlay { Text("Loglet").font(.title.bold()) }.allowsHitTesting(false).zIndex(10) }
         }.onAppear { if enabled { authenticate() } }.onChange(of: phase) { _, v in
             if v == .background { unlocked = false }
             if v == .active && enabled && !unlocked { authenticate() }

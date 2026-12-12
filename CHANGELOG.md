@@ -1,5 +1,11 @@
 # Changelog / Sürüm geçmişi
 
+## [v1.5.2](https://github.com/2xytalha/Loglet/releases/tag/v1.5.2)
+
+**English:** Replaced the backup file selector with the native UIKit document picker in import-as-copy mode, accepting generic file types. Backup contents are still validated before restore. Exported filenames explicitly include JSON or CSV extensions. Privacy cover no longer intercepts touch events.
+
+**Türkçe:** Yedek dosya seçicisi, genel dosya türlerini kabul eden native UIKit belge seçicisiyle (kopyalayarak içe aktarma) değiştirildi. Geri yüklemeden önce dosya içeriği doğrulanmaya devam eder. Dışa aktarılan dosya adlarında JSON veya CSV uzantısı açıkça belirtilir. Gizlilik örtüsü dokunmaları engellemez.
+
 ## [v1.5.1](https://github.com/2xytalha/Loglet/releases/tag/v1.5.1)
 
 **English:** Reworked backup import into a dedicated preview and explicit confirmation flow; coordinated Files access and content-based JSON/CSV detection; legacy JSON and CSV regression coverage; preserve a local recovery copy before full restore; restore directly during onboarding; removed user-facing demo/debug mode and sample generator; refreshed English and Turkish documentation and historical release notes.

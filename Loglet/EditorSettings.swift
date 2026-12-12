@@ -193,7 +193,7 @@ struct SettingsView: View {
             Link(destination: URL(string: "https://github.com/2xytalha/Loglet/issues/new")!) { MenuTile(title:store.l("Feedback and bugs","Geri bildirim ve hatalar"),symbol:"bubble.left.and.bubble.right",color:.teal) }
         }
         Section(store.t("about")) { NavigationLink { UpdatesView() } label: { MenuTile(title:store.l("Check for updates","Güncelleme kontrolü"),symbol:"arrow.triangle.2.circlepath",color:.blue) }; NavigationLink { VersionHistory() } label: { MenuTile(title:store.l("Version history","Sürüm geçmişi"),symbol:"clock.arrow.circlepath",color:.purple) }; NavigationLink { LogletDeveloper() } label: { HStack { MenuTile(title:store.l("Developer","Geliştirici"),symbol:"person.crop.circle",color:.indigo); Text("Talha Ateş").font(.subheadline).foregroundStyle(.secondary) } }; HStack { MenuTile(title:"Loglet",symbol:"info.circle",color:.gray); Text(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0").font(.subheadline).foregroundStyle(.secondary) }; Text(store.l("No ads. No subscriptions. Just code.","Reklam yok. Abonelik yok. Sadece kod.")).font(.footnote).foregroundStyle(.secondary) }
-    }.navigationTitle(store.t("settings")).onAppear { refreshBudget() }.fileExporter(isPresented: $exporting, document: document, contentType: exportType, defaultFilename: "Loglet-\(String(Date().ISO8601Format().prefix(10)))") { if case .failure = $0 { store.error = true } }
+    }.navigationTitle(store.t("settings")).onAppear { refreshBudget() }.fileExporter(isPresented: $exporting, document: document, contentType: exportType, defaultFilename: "Loglet-\(String(Date().ISO8601Format().prefix(10))).\(exportType == .json ? "json" : "csv")") { if case .failure = $0 { store.error = true } }
     .alert(store.t("erase"), isPresented: $confirmErase) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("erase"), role: .destructive) { var next = Ledger(); next.settings = store.ledger.settings; if store.save(next) { store.deleted = nil; LocalSnapshots.clear() } } } message: { Text(store.t("eraseDetail")) }
     .alert(store.t("currency"), isPresented: $confirmCurrency) { Button(store.t("cancel"), role: .cancel) {}; Button(store.t("continue")) { store.settings { $0.currency = pendingCurrency } } } message: { Text(store.t("currencyDetail")) }
     }
@@ -241,22 +241,23 @@ struct BackupImportView: View {
                 }
             }
         }.navigationTitle(store.t("restore"))
-        .fileImporter(isPresented:$picking,allowedContentTypes:[.json,.commaSeparatedText,.plainText,.data]) { result in
-            switch result {
-            case .success(let url):
-                pending = nil; failure = false; completed = false; loading = true
-                filename = url.lastPathComponent
-                Task { @MainActor in
-                    defer { loading = false }
-                    do {
-                        let data = try await Task.detached(priority:.userInitiated) { try BackupFileReader.read(url) }.value
-                        pending = try Transfer.decodeBackup(data)
-                    } catch { failure = true }
-                }
-            case .failure(let error):
-                let nsError = error as NSError
-                if !(nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) { failure = true }
-            }
+        .sheet(isPresented:$picking) {
+            BackupDocumentPicker(onPick: { url in
+                picking = false
+                load(url)
+            }, onCancel: { picking = false })
+            .ignoresSafeArea()
+        }
+    }
+    func load(_ url: URL) {
+        pending = nil; failure = false; completed = false; loading = true
+        filename = url.lastPathComponent
+        Task { @MainActor in
+            defer { loading = false }
+            do {
+                let data = try await Task.detached(priority:.userInitiated) { try BackupFileReader.read(url) }.value
+                pending = try Transfer.decodeBackup(data)
+            } catch { failure = true }
         }
     }
     func apply(_ backup: ImportedBackup) {
@@ -281,5 +282,32 @@ enum BackupFileReader {
         if let coordinatorError { throw coordinatorError }
         guard let output else { throw CocoaError(.fileReadUnknown) }
         return try output.get()
+    }
+}
+
+
+// UIKit import-as-copy accepts generic file-provider items, including backups
+// whose providers do not advertise a JSON/CSV uniform type identifier.
+struct BackupDocumentPicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    let onCancel: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(parent:self) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes:[.item],asCopy:true)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {
+        context.coordinator.parent = self
+    }
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        var parent: BackupDocumentPicker
+        init(parent: BackupDocumentPicker) { self.parent = parent }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else { parent.onCancel(); return }
+            parent.onPick(url)
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { parent.onCancel() }
     }
 }

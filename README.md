@@ -62,7 +62,7 @@ Requires iOS 17 or later and [AltStore Classic](https://altstore.io/) or [SideSt
 
 ### Add the shared source
 
-Open **Sources → +** and add the shared **2xytalha** source. Loglet is eligible for the catalog from v1.5.1, once its verified IPA is published and the catalog refresh completes.
+Open **Sources → +** and add the shared **2xytalha** source. Loglet is eligible for the catalog from v1.5.2, once its verified IPA is published and the catalog refresh completes.
 
 ```text
 https://raw.githubusercontent.com/2xytalha/my-webpage/main/sideload/source.json

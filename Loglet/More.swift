@@ -734,6 +734,7 @@ struct VersionHistory: View {
     @EnvironmentObject var store: Store
     var body: some View {
         List {
+            Section("1.5.2") { MenuTile(title:store.t("import"),symbol:"doc.badge.plus",color:.blue); Text(store.l("Backup import and restore improvements.","Yedek içe aktarma ve geri yükleme iyileştirmeleri.")) }
             Section("1.5.1") { MenuTile(title:store.t("restore"),symbol:"externaldrive.badge.checkmark",color:.blue); Text(store.l("Backup import and restore improvements.","Yedek içe aktarma ve geri yükleme iyileştirmeleri.")) }
             Section("1.5.0") { MenuTile(title:store.l("Color palettes and unified menus","Renk paletleri ve tutarlı menüler"),symbol:"paintpalette",color:.purple) }
             Section("1.4.0") { MenuTile(title:store.l("Color palettes and unified menus","Renk paletleri ve tutarlı menüler"),symbol:"paintpalette",color:.purple); Text(store.l("New onboarding, transaction places, wishlist and subscription improvements.","Yeni ilk kurulum, işlem konumları, istek listesi ve abonelik iyileştirmeleri.")) }
