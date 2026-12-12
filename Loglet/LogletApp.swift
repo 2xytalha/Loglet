@@ -64,10 +64,14 @@ import UserNotifications
     func customCategory(_ entry: Entry) -> CustomCategory? { ledger.options.customCategories?.first { $0.id == entry.customCategoryID } }
     func merge(_ entries: [Entry]) { var next = ledger; let ids = Set(next.entries.map(\.id)); next.entries += entries.filter {!ids.contains($0.id)}; save(next) }
     var language: String { let selected = ledger.settings.language; return selected == "system" ? (Bundle.main.preferredLocalizations.first ?? "en") : selected }
+    var direction: LayoutDirection { Locale.Language(identifier: language).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight }
+    var haptics: Bool { ledger.options.haptics ?? true }
+    func selectionFeedback() { if haptics { UISelectionFeedbackGenerator().selectionChanged() } }
+    func successFeedback() { if haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
     var locale: Locale { ledger.settings.language == "system" ? .current : Locale(identifier: language) }
     func t(_ key: String) -> String { let bundle = Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main; return bundle.localizedString(forKey: key, value: nil, table: nil) }
     func l(_ en: String, _ tr: String) -> String { if language == "tr" { return tr }; let translated = t(en); return translated == en ? en : translated }
-    var accent: Color { switch ledger.options.accent { case "blue": return .blue; case "purple": return .purple; case "orange": return .orange; case "pink": return .pink; default: return Palette.accent } }
+    var accent: Color { themeColors(ledger.options.accent).accent }
     func money(_ amount: Decimal) -> String { amount.formatted(.currency(code: ledger.settings.currency).locale(locale)) }
     func date(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated).locale(locale)) }
 }
@@ -79,7 +83,7 @@ import UserNotifications
 struct LaunchView: View {
     @StateObject private var store: Store
     init(context: ModelContext) { _store = StateObject(wrappedValue: Store(context: context)) }
-    var body: some View { PrivacyGate { RootView() }.environmentObject(store).environment(\.locale, store.locale).environment(\.layoutDirection, store.language == "ar" ? .rightToLeft : .leftToRight).preferredColorScheme(store.ledger.settings.theme == "dark" ? .dark : store.ledger.settings.theme == "light" ? .light : nil).tint(store.accent).alert(store.t("error"), isPresented: $store.error) { Button(store.t("ok"), role: .cancel) {} } message: { Text(store.t("errorDetail")) } }
+    var body: some View { PrivacyGate { RootView().id(store.language).environment(\.locale, store.locale).environment(\.layoutDirection, store.direction) }.environmentObject(store).environment(\.locale, store.locale).environment(\.layoutDirection, store.direction).preferredColorScheme(store.ledger.settings.theme == "dark" ? .dark : store.ledger.settings.theme == "light" ? .light : nil).tint(store.accent).alert(store.t("error"), isPresented: $store.error) { Button(store.t("ok"), role: .cancel) {} } message: { Text(store.t("errorDetail")) } }
 }
 enum Palette {
     static let accent = Color(uiColor: UIColor { traits in traits.userInterfaceStyle == .dark ? UIColor(red: 0.46, green: 0.82, blue: 0.61, alpha: 1) : UIColor(red: 0.13, green: 0.43, blue: 0.31, alpha: 1) })
@@ -95,13 +99,13 @@ struct RootView: View {
     var body: some View {
         Group { if store.ledger.settings.onboarded {
             TabView {
-                NavigationStack { Dashboard(hidden: $hidden, add: { editor = EntryDraft() }, edit: { editor = EntryDraft(entry: $0) }) }.tabItem { Label(store.t("home"), systemImage: "house") }
+                NavigationStack { Dashboard(hidden: $hidden, add: { editor = EntryDraft() }, edit: { editor = EntryDraft(entry: $0) }, quick: { editor = EntryDraft(entry: $0, isCopy: true) }) }.tabItem { Label(store.t("home"), systemImage: "house") }
                 NavigationStack { History(edit: { editor = EntryDraft(entry: $0) }, add: { editor = EntryDraft() }, hidden: hidden) }.tabItem { Label(store.t("history"), systemImage: "list.bullet.rectangle") }
                 NavigationStack { Reports(hidden: hidden) }.tabItem { Label(store.t("reports"), systemImage: "chart.bar.xaxis") }
                 NavigationStack { FinanceHub() }.tabItem { Label(store.l("Plan", "Plan"), systemImage: "wallet.bifold") }
                 NavigationStack { SettingsView() }.tabItem { Label(store.t("settings"), systemImage: "gearshape") }
             }.safeAreaInset(edge: .top) { if store.demoMode { Text(store.l("DEMO · Sample data", "DEMO · Örnek veri")).font(.caption.bold()).frame(maxWidth: .infinity).padding(6).background(.orange.opacity(0.15)) } }.safeAreaInset(edge: .bottom) { if store.deleted != nil { HStack { Text(store.t("deleted")); Spacer(); Button(store.t("undo")) { store.undo() }.fontWeight(.semibold); Button { store.deleted = nil } label: { Image(systemName: "xmark").padding(6) }.accessibilityLabel(store.t("close")) }.font(.subheadline).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal) } }
-            .sheet(item: $editor) { EntryEditor(draft: $0) }
+            .sheet(item: $editor) { EntryEditor(draft: $0).environment(\.locale,store.locale).environment(\.layoutDirection,store.direction) }
         } else { Onboarding() } }.onAppear { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() }.onChange(of: phase) { _, value in if value == .active { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() } }
     }
 }
@@ -121,27 +125,44 @@ struct Onboarding: View {
 }
 struct Dashboard: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var hidden: Bool
     let add: () -> Void
     let edit: (Entry) -> Void
-    var body: some View { TimelineView(.periodic(from: .now, by: 60)) { tick in
-        let summary = Summary(ledger: store.ledger, date: tick.date)
-        ScrollView { VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack { Text(store.t("remaining")).font(.subheadline.weight(.medium)); Spacer(); Image(systemName: "calendar"); Text(store.date(summary.cycle.start) + " – " + store.date(Calendar.current.date(byAdding: .day, value: -1, to: summary.cycle.end) ?? summary.cycle.end)).font(.caption) }.foregroundStyle(Palette.mint.opacity(0.85))
-                Text(hidden ? "••••" : store.money(summary.available)).font(.system(size: 43, weight: .bold, design: .rounded)).minimumScaleFactor(0.45).lineLimit(1).accessibilityLabel(store.t("remaining") + ": " + (hidden ? store.t("hidden") : store.money(summary.available)))
-                if !hidden { ProgressView(value: min(1, max(0, NSDecimalNumber(decimal: summary.spent / max(1, summary.budget + summary.income)).doubleValue))).tint(Palette.mint).accessibilityLabel(store.t("spent")) }
-                HStack(alignment: .top) { metric("spent", summary.spent); Spacer(); metric("daily", summary.daily(from: tick.date)) }.foregroundStyle(Palette.mint)
-            }.padding(22).foregroundStyle(.white).background(Palette.ink, in: RoundedRectangle(cornerRadius: 26))
-            Button(action: add) { Label(store.t("addExpense"), systemImage: "plus.circle.fill").font(.headline).frame(maxWidth: .infinity).padding(9) }.modifier(NativeActionStyle()).controlSize(.large)
-            if !hidden { NoSpendCard() }
-            if store.ledger.options.showRecent { HStack { Text(store.t("recent")).font(.title2.bold()); Spacer(); Text(String(summary.entries.count)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-            if summary.entries.isEmpty { EmptyLedger(add: add) } else { VStack(spacing: 0) { ForEach(Array(summary.entries.prefix(6))) { e in Button { edit(e) } label: { EntryRow(entry: e, hidden: hidden) }.buttonStyle(.plain); if e.id != summary.entries.prefix(6).last?.id { Divider().padding(.leading, 56) } } }.padding(.horizontal, 14).background(.background, in: RoundedRectangle(cornerRadius: 20)) }
-            } 
-            if store.ledger.options.showPrivacy { Label(store.t("privateNote"), systemImage: "lock.shield").font(.footnote).foregroundStyle(.secondary) }
-        }.padding(18) }.background(Color(uiColor: .systemGroupedBackground))
-    }.navigationTitle("Loglet").toolbar { ToolbarItem(placement: .topBarTrailing) { Button { hidden.toggle() } label: { Image(systemName: hidden ? "eye.slash" : "eye") }.accessibilityLabel(store.t(hidden ? "show" : "hide")) } } }
-    func metric(_ label: String, _ value: Decimal) -> some View { VStack(alignment: .leading, spacing: 4) { Text(store.t(label)).font(.caption); Text(hidden ? "••••" : store.money(value)).font(.headline.monospacedDigit()).minimumScaleFactor(0.5).lineLimit(1) } }
+    let quick: (Entry) -> Void
+    var body: some View {
+        TimelineView(.periodic(from:.now,by:60)) { tick in
+            let s = Summary(ledger:store.ledger,date:tick.date)
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    BudgetHero(summary:s,date:tick.date,hidden:hidden)
+                    HStack(spacing:12) {
+                        DashboardMetric(title:store.t("spent"),value:hidden ? "••••" : store.money(s.spent),icon:"arrow.up.right",color:.orange)
+                        DashboardMetric(title:store.t("daily"),value:hidden ? "••••" : store.money(s.daily(from:tick.date)),icon:"calendar.day.timeline.left",color:store.accent)
+                    }
+                    Button(action:add) { Label(store.t("addExpense"),systemImage:"plus.circle.fill").font(.headline).frame(maxWidth:.infinity).padding(8) }.modifier(NativeActionStyle()).controlSize(.large)
+                    if !hidden {
+                        QuickPanel(quick:quick)
+                        VStack(alignment:.leading,spacing:12) {
+                            Text(store.l("Spending this week","Son 7 gün")).font(.headline)
+                            SpendingBars(entries:store.ledger.entries,start:Calendar.current.date(byAdding:.day,value:-6,to:Calendar.current.startOfDay(for:tick.date)) ?? tick.date,days:7)
+                        }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:20))
+                        SavingsTips(summary:s)
+                        NoSpendCard()
+                    }
+                    if store.ledger.options.showRecent {
+                        HStack { Text(store.t("recent")).font(.title2.bold()); Spacer(); Text(String(s.entries.count)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+                        if s.entries.isEmpty { EmptyLedger(add:add) }
+                        else { VStack(spacing:0) { ForEach(Array(s.entries.prefix(6))) { e in
+                            Button { edit(e) } label: { EntryRow(entry:e,hidden:hidden) }.buttonStyle(.plain)
+                            if e.id != s.entries.prefix(6).last?.id { Divider().padding(.leading,56) }
+                        } }.padding(.horizontal,14).background(.background,in:RoundedRectangle(cornerRadius:20)) }
+                    }
+                    if store.ledger.options.showPrivacy { Label(store.t("privateNote"),systemImage:"lock.shield").font(.footnote).foregroundStyle(.secondary) }
+                }.padding(16).animation(reduceMotion ? nil : .easeInOut(duration:0.3),value:s.available)
+            }.background(Color(uiColor:.systemGroupedBackground))
+        }.navigationTitle("Loglet").toolbar { ToolbarItem(placement:.topBarTrailing) { Button { hidden.toggle() } label: { Image(systemName:hidden ? "eye.slash" : "eye") }.accessibilityLabel(store.t(hidden ? "show":"hide")) } }
+    }
 }
 struct EmptyLedger: View { @EnvironmentObject var store: Store; let add: () -> Void; var body: some View { VStack(spacing: 10) { Image(systemName: "tray").font(.system(size: 30)).foregroundStyle(.secondary); Text(store.t("empty")).font(.headline); Text(store.t("emptyDetail")).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center); Button(store.t("addExpense"), action: add).buttonStyle(.bordered) }.frame(maxWidth: .infinity).padding(26).background(.background, in: RoundedRectangle(cornerRadius: 20)) } }
 struct EntryRow: View {
@@ -164,8 +185,8 @@ struct Reports: View {
     @State private var date = Date()
     var body: some View { let s = Summary(ledger: store.ledger, date: date); ScrollView { VStack(alignment: .leading, spacing: 20) {
         HStack { Button { date = Calendar.current.date(byAdding: .day, value: -1, to: s.cycle.start) ?? date } label: { Image(systemName: "chevron.backward").frame(width: 44,height:44) }.accessibilityLabel(store.t("previous")); Spacer(); Text(store.date(s.cycle.start) + " – " + store.date(Calendar.current.date(byAdding: .day, value: -1, to: s.cycle.end) ?? s.cycle.end)).font(.headline); Spacer(); Button { date = s.cycle.end } label: { Image(systemName: "chevron.forward").frame(width:44,height:44) }.accessibilityLabel(store.t("next")) }
-        VStack(alignment: .leading, spacing: 12) { Text(store.t("spent")).font(.subheadline).foregroundStyle(.secondary); Text(hidden ? "••••" : store.money(s.spent)).font(.largeTitle.bold().monospacedDigit()); if hidden { Label(store.t("hidden"), systemImage: "eye.slash").frame(maxWidth: .infinity).padding(30) } else if s.spent == 0 { Text(store.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(30) } else { Chart { ForEach(days(s.cycle), id: \.self) { d in BarMark(x: .value(store.t("date"), d, unit: .day), y: .value(store.t("amount"), NSDecimalNumber(decimal: s.entries.filter { $0.kind == .expense && Calendar.current.isDate($0.date, inSameDayAs: d) }.reduce(Decimal.zero) { $0 + $1.amount }).doubleValue)).foregroundStyle(Palette.accent).cornerRadius(3) } }.chartXAxis { AxisMarks(values: .stride(by: .day, count: 7)) { AxisGridLine(); AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }.frame(height: 180).accessibilityLabel(store.t("dailyChart")) } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
-        if !hidden { NavigationLink { PeriodReport() } label: { Label(store.l("Custom date report","Özel tarih raporu"),systemImage:"calendar.badge.clock") }; NavigationLink { WrappedView() } label: { Label("Loglet Wrapped",systemImage:"sparkles") }; AdvancedReports(summary: s, date: date) }
+        VStack(alignment: .leading, spacing: 12) { Text(store.t("spent")).font(.subheadline).foregroundStyle(.secondary); Text(hidden ? "••••" : store.money(s.spent)).font(.largeTitle.bold().monospacedDigit()); if hidden { Label(store.t("hidden"), systemImage: "eye.slash").frame(maxWidth: .infinity).padding(30) } else if s.spent == 0 { Text(store.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(30) } else { SpendingBars(entries:s.entries,start:s.cycle.start,days:days(s.cycle).count).accessibilityLabel(store.t("dailyChart")) } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
+        if !hidden { VStack(spacing:12) { NavigationLink { PeriodReport() } label: { MenuTile(title:store.l("Custom date report","Özel tarih raporu"),symbol:"calendar.badge.clock",color:.blue) }; Divider(); NavigationLink { WrappedView() } label: { MenuTile(title:"Loglet Wrapped",symbol:"sparkles",color:.purple) } }.buttonStyle(.plain).padding(14).background(.background,in:RoundedRectangle(cornerRadius:20)); TopExpenses(summary:s); AdvancedReports(summary: s, date: date) }
         if !hidden { CustomCategoryReport(entries:s.entries) }
         Text(store.t("categories")).font(.title2.bold()); VStack(spacing: 16) { ForEach(Category.allCases) { c in let total = s.total(c); VStack(alignment: .leading, spacing: 8) { HStack { Label(store.t(c.rawValue), systemImage: c.symbol).foregroundStyle(Palette.color(c)); Spacer(); Text(hidden ? "••••" : store.money(total)).monospacedDigit() }.font(.subheadline.weight(.medium)); if !hidden { ProgressView(value: s.spent == 0 ? 0 : min(1, NSDecimalNumber(decimal: total/s.spent).doubleValue)).tint(Palette.color(c)) } } } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
     }.padding(18) }.background(Color(uiColor: .systemGroupedBackground)).navigationTitle(store.t("reports")) }

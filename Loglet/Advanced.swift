@@ -145,22 +145,24 @@ struct FinanceHub: View {
     @EnvironmentObject var store: Store
     var body: some View {
         List {
-            Section(store.l("Plan", "Plan")) {
+            Section(store.l("Payments","Ödemeler")) {
                 nav(.recurring, "Recurring transactions", "Tekrarlayan işlemler", "repeat")
                 nav(.installments, "Installments", "Taksitler", "creditcard")
-                NavigationLink { SubscriptionCenter() } label: { Label(store.l("Subscriptions","Abonelikler"),systemImage:"arrow.triangle.2.circlepath") }
-                NavigationLink { UpcomingPayments() } label: { Label(store.l("Upcoming payments","Yaklaşan ödemeler"),systemImage:"calendar.badge.clock") }
+                NavigationLink { SubscriptionCenter() } label: { MenuTile(title:store.l("Subscriptions","Abonelikler"),symbol:"arrow.triangle.2.circlepath",color:.purple) }
+                NavigationLink { UpcomingPayments() } label: { MenuTile(title:store.l("Upcoming payments","Yaklaşan ödemeler"),symbol:"calendar.badge.clock",color:.orange) }
+                }
+            Section(store.l("Accounts and goals","Hesaplar ve hedefler")) {
                 nav(.wallets, "Wallets", "Cüzdanlar", "wallet.bifold")
                 nav(.goals, "Savings goals", "Birikim hedefleri", "target")
                 nav(.debts, "Debts & receivables", "Borç ve alacaklar", "arrow.left.arrow.right")
                 nav(.limits, "Category budgets", "Kategori bütçeleri", "chart.pie")
                 Toggle(store.l("Carry over unused budget", "Kalan bütçeyi devret"), isOn: Binding(get: { store.ledger.options.rollover }, set: { v in store.changeExtras { $0.rollover = v } }))
             }
-            Section { NavigationLink { SpendingCalendar() } label: { Label(store.l("Spending calendar", "Harcama takvimi"), systemImage: "calendar") } }
+            Section(store.l("Tools","Araçlar")) { NavigationLink { SpendingCalendar() } label: { MenuTile(title:store.l("Spending calendar","Harcama takvimi"),symbol:"calendar",color:.blue) }; NavigationLink { WishlistView() } label: { MenuTile(title:store.l("Shopping wishlist","Alışveriş istek listesi"),symbol:"cart",color:.orange) } }
         }.navigationTitle(store.l("Plan", "Plan"))
     }
     func nav(_ kind: PlanScreen, _ en: String, _ tr: String, _ icon: String) -> some View {
-        NavigationLink { PlanList(kind: kind, title: store.l(en,tr)) } label: { Label(store.l(en,tr), systemImage: icon) }
+        NavigationLink { PlanList(kind: kind, title: store.l(en,tr)) } label: { MenuTile(title:store.l(en,tr),symbol:icon,color:store.accent) }
     }
 }
 struct PlanList: View {

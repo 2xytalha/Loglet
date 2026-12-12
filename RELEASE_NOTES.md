@@ -1,7 +1,5 @@
-# Loglet 1.2.0
+# Loglet 1.3.0
 
-New bundle identifier: `com.talhaates.loglet`. Export JSON from the previous app before installing, then import it into the new app. The previous app's sandbox is separate.
+Redesigned dashboard and grouped menus. Language changes rebuild the navigation hierarchy; category colors have names. Adds offline savings suggestions, wishlist, budget/payday countdown, five color themes, animated counters, optional haptics, quick-entry favorites and frequent expenses, subscription cancellation simulator, interactive daily chart, top 10 expenses, local backup reminders, manual GitHub update check and release history.
 
-Adds custom categories, subscriptions and upcoming payments, no-spend days, refunds, local receipt attachments and OCR, tags, favorites, duplication, split and bulk actions, custom reports, Wrapped, weekly reminders, snapshots, recently deleted, help, privacy cover and expanded demo. Device IPA only.
-
-Yeni paket kimliği nedeniyle önceki uygulamadan JSON yedeği alıp yeni uygulamaya aktarın.
+Bundle ID remains `com.talhaates.loglet`. Device IPA only. No advertising, account or subscription. The update check contacts GitHub only on request.

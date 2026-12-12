@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import Charts
 import UniformTypeIdentifiers
+import UserNotifications
 
 func categoryTint(_ name: String) -> Color {
     switch name { case "blue": return .blue; case "purple": return .purple; case "orange": return .orange; case "pink": return .pink; case "red": return .red; default: return .green }
@@ -29,7 +30,7 @@ struct CustomCategoriesView: View {
             Section(store.l("Edit category","Kategori düzenle")) {
                 TextField(store.l("Name","Ad"),text:$name)
                 Picker(store.l("Icon","Simge"),selection:$symbol) { ForEach(symbols,id:\.self) { Image(systemName:$0).tag($0) } }
-                Picker(store.l("Color","Renk"),selection:$color) { ForEach(["green","blue","purple","orange","pink","red"],id:\.self) { Circle().fill(categoryTint($0)).frame(width:24,height:24).tag($0) } }
+                Picker(store.l("Color","Renk"),selection:$color) { ForEach(["green","blue","purple","orange","pink","red"],id:\.self) { Label { Text(store.colorName($0)) } icon: { Image(systemName:"circle.fill").foregroundStyle(categoryTint($0)) }.tag($0) } }
                 Button(store.t("save")) {
                     let n = String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
                     guard !n.isEmpty else { return }
@@ -75,6 +76,7 @@ struct SubscriptionCenter: View {
                 LabeledContent(store.l("Annual cost","Yıllık maliyet"),value:store.money(plans.reduce(0) {$0+store.ledger.subscriptionAnnual($1)}))
                 LabeledContent(store.l("Monthly equivalent","Aylık karşılığı"),value:store.money(plans.reduce(0) {$0+store.ledger.subscriptionAnnual($1)} / 12))
             }
+            Section { NavigationLink { SubscriptionSimulator() } label: { MenuTile(title:store.l("Subscription simulator","Abonelik simülatörü"),symbol:"chart.line.uptrend.xyaxis",color:.purple) } }
             ForEach(plans) { p in
                 Button { draft = PlanDraft(kind:.recurring,subscription:true,plan:p) } label: {
                     VStack(alignment:.leading) { LabeledContent(p.name,value:store.money(p.amount)); Text(store.date(p.next) + " · " + store.money(store.ledger.subscriptionAnnual(p)) + " / " + store.l("Year","Yıl")).font(.caption).foregroundStyle(.secondary) }
@@ -305,5 +307,371 @@ struct LogletHelp: View {
             Section(store.l("Backups and privacy","Yedekler ve gizlilik")) { Text(store.l("JSON includes all local ledger data. CSV includes transactions only. Export JSON before changing app identifiers or reinstalling. Demo data never replaces the real ledger.","JSON tüm yerel bütçe verilerini içerir. CSV yalnızca işlemleri içerir. Paket kimliği değişiminden veya yeniden yüklemeden önce JSON dışa aktar. Demo gerçek kayıtları değiştirmez.")) }
             Link(destination:URL(string:"https://github.com/2xytalha/Loglet/issues/new")!) { Label(store.l("Feedback and bugs","Geri bildirim ve hatalar"),systemImage:"bubble.left.and.bubble.right") }
         }.navigationTitle(store.l("Help and guide","Yardım ve rehber"))
+    }
+}
+
+
+struct LogletTheme {
+    let accent: Color
+    let start: Color
+    let end: Color
+}
+func themeColors(_ name: String) -> LogletTheme {
+    switch name {
+    case "blue": return .init(accent:.blue,start:Color(red:0.09,green:0.23,blue:0.50),end:Color(red:0.15,green:0.40,blue:0.72))
+    case "ocean": return .init(accent:.teal,start:Color(red:0.04,green:0.25,blue:0.42),end:Color(red:0.05,green:0.48,blue:0.52))
+    case "midnight": return .init(accent:.indigo,start:Color(red:0.09,green:0.12,blue:0.25),end:Color(red:0.24,green:0.23,blue:0.48))
+    case "orange": return .init(accent:.orange,start:Color(red:0.46,green:0.23,blue:0.08),end:Color(red:0.65,green:0.38,blue:0.12))
+    case "sunset": return .init(accent:.orange,start:Color(red:0.48,green:0.16,blue:0.20),end:Color(red:0.72,green:0.33,blue:0.16))
+    case "purple": return .init(accent:.purple,start:Color(red:0.29,green:0.12,blue:0.44),end:Color(red:0.45,green:0.20,blue:0.62))
+    case "lavender": return .init(accent:.purple,start:Color(red:0.28,green:0.18,blue:0.46),end:Color(red:0.48,green:0.31,blue:0.64))
+    case "pink": return .init(accent:.pink,start:Color(red:0.43,green:0.13,blue:0.32),end:Color(red:0.66,green:0.27,blue:0.45))
+    case "forest": return .init(accent:.green,start:Color(red:0.10,green:0.22,blue:0.16),end:Color(red:0.23,green:0.41,blue:0.23))
+    default: return .init(accent:Palette.accent,start:Palette.ink,end:Color(red:0.13,green:0.43,blue:0.31))
+    }
+}
+extension Store {
+    func colorName(_ code: String) -> String {
+        switch code {
+        case "green": return l("Green","Yeşil")
+        case "blue": return l("Blue","Mavi")
+        case "purple": return l("Purple","Mor")
+        case "orange": return l("Orange","Turuncu")
+        case "pink": return l("Pink","Pembe")
+        case "red": return l("Red","Kırmızı")
+        case "ocean": return l("Ocean","Okyanus")
+        case "midnight": return l("Midnight","Gece yarısı")
+        case "sunset": return l("Sunset","Gün batımı")
+        case "lavender": return l("Lavender","Lavanta")
+        case "forest": return l("Forest","Orman")
+        default: return code
+        }
+    }
+}
+struct MenuTile: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    var body: some View {
+        HStack(spacing:12) {
+            Image(systemName:symbol).font(.system(size:15,weight:.semibold)).foregroundStyle(color).frame(width:34,height:34).background(color.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
+            Text(title).foregroundStyle(.primary).font(.subheadline.weight(.medium))
+            Spacer(minLength:0)
+        }.padding(.vertical,3).accessibilityElement(children:.combine)
+    }
+}
+struct BudgetHero: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let summary: Summary
+    let date: Date
+    let hidden: Bool
+    var body: some View {
+        let theme = themeColors(store.ledger.options.accent)
+        let ratio = min(1,max(0,NSDecimalNumber(decimal:summary.spent/max(1,summary.budget+summary.income)).doubleValue))
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                Label(store.t("remaining"),systemImage:"wallet.bifold").font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(store.date(summary.cycle.start) + " – " + store.date(Calendar.current.date(byAdding:.day,value:-1,to:summary.cycle.end) ?? summary.cycle.end)).font(.caption)
+            }.foregroundStyle(.white.opacity(0.86))
+            Text(hidden ? "••••" : store.money(summary.available)).font(.system(size:44,weight:.bold,design:.rounded)).monospacedDigit().minimumScaleFactor(0.4).lineLimit(1).contentTransition(.numericText()).foregroundStyle(.white).accessibilityLabel(store.t("remaining") + ": " + (hidden ? store.t("hidden") : store.money(summary.available)))
+            if !hidden {
+                ProgressView(value:ratio).tint(.white).accessibilityLabel(store.t("spent"))
+                HStack {
+                    Text(store.t("budget")).font(.caption)
+                    Spacer()
+                    Text(store.money(summary.budget)).font(.subheadline.weight(.semibold)).contentTransition(.numericText())
+                }.foregroundStyle(.white.opacity(0.9))
+            }
+            HStack(spacing:8) {
+                Image(systemName:"calendar.badge.clock")
+                Text(store.l("Next budget day","Maaş / bütçe günü")).font(.caption.weight(.medium))
+                Spacer()
+                Text(summary.paydayCountdown(from:date).formatted(.number.locale(store.locale)) + " " + store.l("Days","Gün")).font(.subheadline.bold()).contentTransition(.numericText())
+            }.padding(12).foregroundStyle(.white).background(.white.opacity(0.13),in:RoundedRectangle(cornerRadius:13))
+        }.padding(20).background {
+            RoundedRectangle(cornerRadius:25).fill(LinearGradient(colors:[theme.start,theme.end],startPoint:.topLeading,endPoint:.bottomTrailing))
+        }.animation(reduceMotion ? nil : .easeInOut(duration:0.35),value:summary.available)
+    }
+}
+struct DashboardMetric: View {
+    let title: String
+    let value: String
+    let icon: String
+    let color: Color
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            Image(systemName:icon).font(.system(size:16,weight:.semibold)).foregroundStyle(color).frame(width:35,height:35).background(color.opacity(0.13),in:RoundedRectangle(cornerRadius:11))
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Text(value).font(.title3.bold().monospacedDigit()).minimumScaleFactor(0.45).lineLimit(1).contentTransition(.numericText())
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(.background,in:RoundedRectangle(cornerRadius:18)).accessibilityElement(children:.combine)
+    }
+}
+struct QuickPanel: View {
+    @EnvironmentObject var store: Store
+    let quick: (Entry)->Void
+    var frequent: [Entry] {
+        let cutoff = Calendar.current.date(byAdding:.day,value:-90,to:Date()) ?? Date()
+        let candidates = store.ledger.entries.filter {$0.kind == .expense && $0.date >= cutoff && $0.refundOf == nil}
+        let groups = Dictionary(grouping:candidates) { e in e.category.rawValue + "|" + (e.customCategoryID?.uuidString ?? "") + "|" + e.note.lowercased().trimmingCharacters(in:.whitespacesAndNewlines) }
+        return Array(groups.values.filter {$0.count >= 2}.sorted {$0.count > $1.count}.compactMap {$0.max(by:{$0.date<$1.date})}.prefix(4))
+    }
+    var body: some View {
+        let favorites = Array((store.ledger.options.favorites ?? []).prefix(6).map(\.entry))
+        if !favorites.isEmpty || !frequent.isEmpty {
+            VStack(alignment:.leading,spacing:12) {
+                Text(store.l("Quick entries","Hızlı işlemler")).font(.headline)
+                if !favorites.isEmpty { Text(store.l("Favorites","Favoriler")).font(.caption).foregroundStyle(.secondary); chips(favorites) }
+                if !frequent.isEmpty { Text(store.l("Frequent expenses","Sık yapılan harcamalar")).font(.caption).foregroundStyle(.secondary); chips(frequent) }
+            }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:20))
+        }
+    }
+    func chips(_ entries: [Entry]) -> some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:8) { ForEach(Array(entries.enumerated()),id:\.offset) { _, e in
+                Button { store.selectionFeedback(); quick(e) } label: {
+                    VStack(alignment:.leading,spacing:6) {
+                        Image(systemName:store.customCategory(e)?.symbol ?? e.category.symbol).foregroundStyle(store.accent)
+                        Text(e.note.isEmpty ? store.categoryName(e):e.note).font(.caption.weight(.medium)).lineLimit(1)
+                        Text(store.money(e.amount)).font(.caption.bold()).lineLimit(1)
+                    }.frame(width:108,alignment:.leading).padding(10).background(store.accent.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+                }.buttonStyle(.plain)
+            } }
+        }
+    }
+}
+struct DailySpend: Identifiable {
+    let date: Date
+    let amount: Decimal
+    var id: Date { date }
+}
+struct SpendingBars: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let entries: [Entry]
+    let start: Date
+    let days: Int
+    @State private var selection: Date?
+    var data: [DailySpend] {
+        let cal = Calendar.current
+        let groups = Dictionary(grouping:entries.filter {$0.kind == .expense},by:{cal.startOfDay(for:$0.date)})
+        return (0..<max(0,min(32,days))).compactMap { offset in
+            guard let d = cal.date(byAdding:.day,value:offset,to:cal.startOfDay(for:start)) else {return nil}
+            return DailySpend(date:d,amount:(groups[d] ?? []).reduce(Decimal.zero) {$0+$1.amount})
+        }
+    }
+    var selected: DailySpend? { guard let selection else {return nil}; return data.first {Calendar.current.isDate($0.date,inSameDayAs:selection)} }
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Chart {
+                ForEach(data) { day in
+                    BarMark(x:.value(store.t("date"),day.date,unit:.day),y:.value(store.t("amount"),NSDecimalNumber(decimal:day.amount).doubleValue))
+                        .foregroundStyle(store.accent.opacity(selected == nil || selected?.id == day.id ? 1:0.32)).cornerRadius(4)
+                }
+                if let selected { RuleMark(x:.value(store.t("date"),selected.date,unit:.day)).foregroundStyle(.secondary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth:1,dash:[3,3])) }
+            }.chartXSelection(value:$selection)
+            .chartXAxis { AxisMarks(values:.stride(by:.day,count:days>10 ? 7:1)) { AxisGridLine(); AxisValueLabel(format:.dateTime.day()) } }
+            .frame(height:days>10 ? 185:125)
+            .animation(reduceMotion ? nil : .easeInOut(duration:0.25),value:data.map(\.amount))
+            if let selected {
+                VStack(alignment:.leading,spacing:7) {
+                    LabeledContent(store.date(selected.date),value:store.money(selected.amount)).font(.subheadline.weight(.semibold))
+                    ForEach(entries.filter {$0.kind == .expense && Calendar.current.isDate($0.date,inSameDayAs:selected.date)}.sorted {$0.amount>$1.amount}) { e in
+                        HStack { Text(e.note.isEmpty ? store.categoryName(e):e.note).lineLimit(1); Spacer(); Text(store.money(e.amount)).monospacedDigit() }.font(.caption)
+                    }
+                }.padding(10).background(store.accent.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
+            } else { Text(store.l("Touch the chart to view transactions.","İşlemleri görmek için grafiğe dokun.")).font(.caption).foregroundStyle(.secondary) }
+        }.onChange(of:start) {_,_ in selection = nil}
+    }
+}
+struct SavingsTips: View {
+    @EnvironmentObject var store: Store
+    let summary: Summary
+    var body: some View {
+        let groups = Dictionary(grouping:summary.entries.filter {$0.kind == .expense},by:{store.categoryName($0)}).mapValues {$0.reduce(Decimal.zero) {$0+$1.amount}}
+        VStack(alignment:.leading,spacing:12) {
+            Label(store.l("Savings insights","Tasarruf önerileri"),systemImage:"lightbulb.fill").font(.headline).foregroundStyle(store.accent)
+            if summary.spent == 0 {
+                Text(store.l("Log expenses to get suggestions based on your own data.","Kendi verilerine dayalı öneriler için harcamalarını kaydet.")).font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                if let top = groups.max(by:{$0.value<$1.value}) {
+                    Text(store.l("Your biggest spending category","En çok harcadığın kategori") + ": " + top.key).font(.subheadline.weight(.semibold))
+                    LabeledContent(store.l("If you reduce it by 10%","%10 azaltırsan"),value:store.money(Money.rounded(top.value/10))).font(.subheadline)
+                }
+                if summary.available < 0 {
+                    Text(store.l("Spending exceeds your available budget. Review optional purchases.","Harcamaların mevcut bütçeni aşıyor. İsteğe bağlı alışverişleri gözden geçir.")).font(.subheadline).foregroundStyle(.orange)
+                } else {
+                    LabeledContent(store.l("Daily spending room","Günlük harcama payı"),value:store.money(summary.daily(from:Date()))).font(.subheadline)
+                }
+                Text(store.l("Estimates are calculated locally from your recorded expenses.","Tahminler kayıtlı harcamalarından cihazda hesaplanır.")).font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:20))
+    }
+}
+struct WishlistView: View {
+    @EnvironmentObject var store: Store
+    @State private var name = ""
+    @State private var price = ""
+    @State private var editing: UUID?
+    var items: [WishItem] {store.ledger.options.wishlist ?? []}
+    var value: Decimal? {Money.parse(price,locale:store.locale)}
+    var body: some View {
+        let s = Summary(ledger:store.ledger)
+        List {
+            Section {
+                LabeledContent(store.l("Wishlist total","İstek listesi toplamı"),value:store.money(items.filter {!$0.purchased}.reduce(0) {$0+$1.price}))
+                LabeledContent(store.t("remaining"),value:store.money(s.available))
+            }
+            Section(store.l("Shopping wishlist","Alışveriş istek listesi")) {
+                ForEach(items) { item in
+                    HStack(alignment:.top,spacing:12) {
+                        Button { store.changeExtras { ex in if let i = ex.wishlist?.firstIndex(where:{$0.id == item.id}) { ex.wishlist?[i].purchased.toggle() } }; store.selectionFeedback() } label: {Image(systemName:item.purchased ? "checkmark.circle.fill":"circle").font(.title2).foregroundStyle(store.accent)}.buttonStyle(.borderless)
+                        VStack(alignment:.leading,spacing:5) {
+                            Text(item.name).font(.headline).strikethrough(item.purchased)
+                            Text(store.money(item.price)).font(.subheadline)
+                            if !item.purchased { Text(s.canAfford(item.price) ? store.l("Within budget","Bütçeye uygun"):store.l("Over budget","Bütçeyi aşıyor")).font(.caption).foregroundStyle(s.canAfford(item.price) ? Color.green:Color.orange) }
+                        }
+                        Spacer()
+                        Button {editing = item.id; name = item.name; price = NSDecimalNumber(decimal:item.price).stringValue.replacingOccurrences(of:".",with:store.locale.decimalSeparator ?? ".")} label: {Image(systemName:"pencil")}.buttonStyle(.borderless).accessibilityLabel(store.l("Edit","Düzenle"))
+                    }
+                }.onDelete { offsets in store.changeExtras {ex in var all = ex.wishlist ?? []; all.remove(atOffsets:offsets); ex.wishlist = all} }
+            }
+            Section(editing == nil ? store.l("Add item","Ürün ekle"):store.l("Edit","Düzenle")) {
+                TextField(store.l("Name","Ad"),text:$name)
+                TextField(store.t("amount"),text:$price).keyboardType(.decimalPad)
+                Button(store.t("save")) {save()}.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !(value.map {Money.valid($0)} ?? false))
+                if editing != nil {Button(store.t("cancel")) {editing = nil; name = ""; price = ""}}
+            }
+            Text(store.l("Marking an item purchased does not create a transaction.","Ürünü alındı işaretlemek işlem oluşturmaz.")).font(.caption).foregroundStyle(.secondary)
+        }.navigationTitle(store.l("Shopping wishlist","Alışveriş istek listesi"))
+    }
+    func save() {
+        guard let value,Money.valid(value) else {return}
+        let n = String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(100)); guard !n.isEmpty else {return}
+        store.changeExtras {ex in
+            var all = ex.wishlist ?? []
+            if let editing,let i = all.firstIndex(where:{$0.id == editing}) {all[i].name = n; all[i].price = value}
+            else {all.append(WishItem(name:n,price:value))}
+            ex.wishlist = all
+        }
+        store.successFeedback(); editing = nil; name = ""; price = ""
+    }
+}
+struct SubscriptionSimulator: View {
+    @EnvironmentObject var store: Store
+    @State private var chosen = Set<UUID>()
+    var plans: [PaymentPlan] {store.ledger.options.plans.filter {$0.subscription == true && $0.kind == .expense && $0.remaining != 0}}
+    var body: some View {
+        let saving = plans.filter {chosen.contains($0.id)}.reduce(Decimal.zero) {$0+store.ledger.subscriptionAnnual($1)}
+        List {
+            Section {
+                LabeledContent(store.l("Annual savings","Yıllık tasarruf"),value:store.money(saving)).font(.headline).foregroundStyle(store.accent)
+                LabeledContent(store.l("Monthly equivalent","Aylık karşılığı"),value:store.money(saving/12))
+            }
+            Section(store.l("Select subscriptions to simulate","Simüle edilecek abonelikleri seç")) {
+                ForEach(plans) { p in
+                    Toggle(isOn:Binding(get:{chosen.contains(p.id)},set:{v in if v {chosen.insert(p.id)} else {chosen.remove(p.id)}; store.selectionFeedback()})) {
+                        VStack(alignment:.leading) {Text(p.name); Text(store.money(store.ledger.subscriptionAnnual(p)) + " / " + store.l("Year","Yıl")).font(.caption).foregroundStyle(.secondary)}
+                    }
+                }
+            }
+            Text(store.l("This is a simulation. No subscriptions or transactions are changed.","Bu bir simülasyondur. Abonelikler veya işlemler değişmez.")).font(.caption).foregroundStyle(.secondary)
+        }.navigationTitle(store.l("Subscription simulator","Abonelik simülatörü"))
+    }
+}
+struct TopExpenses: View {
+    @EnvironmentObject var store: Store
+    let summary: Summary
+    var body: some View {
+        if !summary.largestExpenses.isEmpty {
+            VStack(alignment:.leading,spacing:10) {
+                Text(store.l("Top 10 expenses","En büyük 10 harcama")).font(.headline)
+                ForEach(Array(summary.largestExpenses.enumerated()),id:\.offset) { index,e in
+                    HStack(spacing:8) {Text("\(index+1)").font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary).frame(width:22); EntryRow(entry:e,hidden:false)}
+                    if index+1<summary.largestExpenses.count {Divider()}
+                }
+            }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:20))
+        }
+    }
+}
+struct BackupReminderView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("backupReminderDays") private var days = 0
+    @State private var denied = false
+    var body: some View {
+        Form {
+            Picker(store.l("Backup reminder","Yedekleme hatırlatıcısı"),selection:Binding(get:{days},set:{schedule($0)})) {
+                Text(store.l("Off","Kapalı")).tag(0)
+                ForEach([7,14,30],id:\.self) { d in Text("\(d) " + store.l("Days","Gün")).tag(d) }
+            }
+            Text(store.l("Reminders are local. Export JSON in Settings to keep a backup outside the app.","Hatırlatmalar yereldir. Uygulama dışında yedek tutmak için Ayarlar'dan JSON dışa aktar.")).font(.caption).foregroundStyle(.secondary)
+        }.navigationTitle(store.l("Backup reminder","Yedekleme hatırlatıcısı")).alert(store.l("Permission unavailable","İzin kullanılamıyor"),isPresented:$denied) {Button(store.t("ok")) {}}
+    }
+    func schedule(_ new: Int) {
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            if new == 0 { center.removePendingNotificationRequests(withIdentifiers:["loglet-backup"]); days = 0; return }
+            guard (try? await center.requestAuthorization(options:[.alert,.sound])) == true else {denied = true; return}
+            let content = UNMutableNotificationContent()
+            content.title = store.l("Backup reminder","Yedekleme hatırlatıcısı")
+            content.body = store.l("Export a JSON copy of your Loglet records.","Loglet kayıtlarının JSON kopyasını dışa aktar.")
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval:Double(new)*86400,repeats:true)
+            do {try await center.add(UNNotificationRequest(identifier:"loglet-backup",content:content,trigger:trigger)); days = new} catch {denied = true}
+        }
+    }
+}
+struct GitHubRelease: Decodable {
+    let tag_name: String
+    let html_url: String
+}
+struct UpdatesView: View {
+    @EnvironmentObject var store: Store
+    @State private var checking = false
+    @State private var latest: GitHubRelease?
+    @State private var failed = false
+    var current: String {Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.3.0"}
+    var newer: Bool {guard let latest else {return false}; return latest.tag_name.trimmingCharacters(in:CharacterSet(charactersIn:"vV")).compare(current,options:.numeric) == .orderedDescending}
+    var body: some View {
+        Form {
+            LabeledContent(store.l("Installed version","Yüklü sürüm"),value:current)
+            Button {Task {await check()}} label: { HStack {Label(store.l("Check for updates","Güncelleme kontrolü"),systemImage:"arrow.triangle.2.circlepath"); Spacer(); if checking {ProgressView()} } }.disabled(checking)
+            if let latest {
+                LabeledContent(store.l("Latest version","Son sürüm"),value:latest.tag_name)
+                Text(newer ? store.l("Update available","Güncelleme mevcut"):store.l("You are up to date","Güncel sürümdesin")).foregroundStyle(newer ? store.accent:.secondary)
+                if let url = URL(string:latest.html_url),url.scheme == "https",url.host == "github.com" {Link(store.l("Open release page","Sürüm sayfasını aç"),destination:url)}
+            }
+            if failed {Text(store.l("Could not check for updates.","Güncellemeler kontrol edilemedi.")).foregroundStyle(.secondary)}
+            Text(store.l("Only contacts GitHub when you check. No financial data is sent.","Yalnızca kontrol ettiğinde GitHub'a bağlanır. Finansal veri gönderilmez.")).font(.caption).foregroundStyle(.secondary)
+        }.navigationTitle(store.l("Check for updates","Güncelleme kontrolü"))
+    }
+    @MainActor func check() async {
+        checking = true; failed = false; latest = nil
+        defer {checking = false}
+        do {
+            var request = URLRequest(url:URL(string:"https://api.github.com/repos/2xytalha/Loglet/releases/latest")!)
+            request.timeoutInterval = 15; request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
+            let (data,response) = try await URLSession.shared.data(for:request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {throw URLError(.badServerResponse)}
+            latest = try JSONDecoder().decode(GitHubRelease.self,from:data)
+        } catch {failed = true}
+    }
+}
+struct VersionHistory: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        List {
+            Section("1.3.0") {
+                Label(store.l("New dashboard and grouped menus","Yeni ana ekran ve gruplandırılmış menüler"),systemImage:"sparkles")
+                Text(store.l("Language direction, named colors, themes, quick entries and haptics.","Dil yönü, renk adları, temalar, hızlı işlemler ve titreşimler."))
+                Text(store.l("Wishlist, savings insights, payday countdown, interactive charts and top expenses.","İstek listesi, tasarruf önerileri, maaş günü sayacı, etkileşimli grafikler ve en büyük harcamalar."))
+                Text(store.l("Subscription simulator, backup reminders and update check.","Abonelik simülatörü, yedek hatırlatmaları ve güncelleme kontrolü."))
+            }
+            Section("1.2.0") {Text(store.l("Receipts, OCR, categories, tags, favorites, refunds, reports and local backups.","Fişler, OCR, kategoriler, etiketler, favoriler, iadeler, raporlar ve yerel yedekler."))}
+            Section("1.1.0") {Text(store.l("Recurring transactions, installments, wallets, goals, security and demo mode.","Tekrarlayan işlemler, taksitler, cüzdanlar, hedefler, güvenlik ve demo modu."))}
+            Section("1.0.0") {Text(store.l("First release: manual budget and transaction tracking.","İlk sürüm: manuel bütçe ve işlem takibi."))}
+            Link(store.l("All releases","Tüm sürümler"),destination:URL(string:"https://github.com/2xytalha/Loglet/releases")!)
+        }.navigationTitle(store.l("Version history","Sürüm geçmişi"))
     }
 }

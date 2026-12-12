@@ -54,3 +54,7 @@ Recurring transactions, installments, wallets, savings and debt, category limits
 ### Migration to 1.2
 
 The bundle identifier is now `com.talhaates.loglet`. Export JSON from the old app and import it in the new one. Local receipt attachments are included in JSON, not CSV. Weekly summaries are scheduled from the most recent app session.
+
+### 1.3.0
+
+Redesigned dashboard, language direction reset, named category colors, offline savings insights, wishlist, budget/payday countdown, themes, reduced-motion-aware counters, haptics switch, quick entries, subscription savings simulation, interactive daily chart, top ten expenses, local backup reminders, manual GitHub update check and release history. The update check is opt-in and sends no financial data.

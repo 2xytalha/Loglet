@@ -124,6 +124,8 @@ public struct BudgetExtras: Codable, Equatable {
     public var customCategories: [CustomCategory]?
     public var favorites: [FavoriteEntry]?
     public var trash: [TrashedEntry]?
+    public var wishlist: [WishItem]?
+    public var haptics: Bool?
     public init() {}
     public var valid: Bool {
         func unique<T: Identifiable>(_ values: [T]) -> Bool where T.ID == UUID { Set(values.map(\.id)).count == values.count }
@@ -133,10 +135,11 @@ public struct BudgetExtras: Codable, Equatable {
         && debts.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.total) && Money.valid($0.paid, allowZero: true) && $0.paid <= $0.total }
         && plans.allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.amount) && ["weekly","monthly","yearly"].contains($0.frequency) && ($0.remaining.map { (0...120).contains($0) } ?? true) && $0.next.timeIntervalSinceReferenceDate.isFinite && ($0.installmentTotal.map { Money.valid($0) } ?? true) && ($0.installmentCount.map { (2...120).contains($0) } ?? true) && ($0.anchorDay.map { (1...31).contains($0) } ?? true) }
         && limits.allSatisfy { Category(rawValue: $0.key) != nil && Money.valid($0.value) }
-        && ["green","blue","purple","orange","pink"].contains(accent)
+        && ["green","blue","purple","orange","pink","ocean","midnight","sunset","lavender","forest"].contains(accent)
         && (customCategories ?? []).allSatisfy { !$0.name.isEmpty && $0.name.count <= 80 }
         && (favorites ?? []).allSatisfy { Money.valid($0.entry.amount) }
         && (trash ?? []).count <= 1000
+        && unique(wishlist ?? []) && (wishlist ?? []).allSatisfy { !$0.name.isEmpty && $0.name.count <= 100 && Money.valid($0.price) }
     }
 }
 public extension Ledger {
@@ -267,4 +270,18 @@ public extension Ledger {
         let spent = Set(entries.filter {$0.kind == .expense && $0.date >= start && calendar.startOfDay(for:$0.date) <= end}.map {calendar.startOfDay(for:$0.date)})
         return max(0,days-spent.count)
     }
+}
+
+public struct WishItem: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var name: String
+    public var price: Decimal
+    public var purchased: Bool = false
+}
+public extension Summary {
+    func paydayCountdown(from date: Date, calendar: Calendar = .current) -> Int {
+        max(0, calendar.dateComponents([.day], from:calendar.startOfDay(for:date), to:calendar.startOfDay(for:cycle.end)).day ?? 0)
+    }
+    func canAfford(_ amount: Decimal) -> Bool { amount > 0 && amount <= available }
+    var largestExpenses: [Entry] { Array(entries.filter {$0.kind == .expense}.sorted {$0.amount > $1.amount}.prefix(10)) }
 }

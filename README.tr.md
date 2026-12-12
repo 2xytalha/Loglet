@@ -54,3 +54,7 @@ Tekrarlayan işlemler, taksitler, cüzdanlar, birikim ve borçlar, kategori limi
 ### 1.2 geçişi
 
 Paket kimliği `com.talhaates.loglet` oldu. Eski uygulamadan JSON dışa aktarın ve yeni uygulamaya aktarın. Fişler JSON yedeğine dahildir, CSV'ye dahil değildir. Haftalık özet en son uygulama oturumundaki kayıtlardan planlanır.
+
+### 1.3.0
+
+Yenilenen ana ekran, dil yönü sıfırlama, renk adları, çevrimdışı tasarruf önerileri, istek listesi, maaş günü geri sayımı, temalar, animasyonlu sayaçlar, titreşim ayarı, hızlı işlemler, abonelik simülatörü, etkileşimli grafik, en büyük 10 harcama, yedek hatırlatması, isteğe bağlı GitHub güncelleme kontrolü ve sürüm geçmişi.

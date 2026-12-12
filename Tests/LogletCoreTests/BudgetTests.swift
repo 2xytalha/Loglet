@@ -46,3 +46,17 @@ extension BudgetTests {
         XCTAssertEqual(l.refundable(e.id),70)
     }
 }
+
+extension BudgetTests {
+    func testWishlistValidationAndRanking() throws {
+        var l = Ledger(); l.settings.budget = 100
+        var ex = l.options; ex.wishlist = [WishItem(name:"Book",price:20)]; l.extras = ex
+        l.entries = [Entry(amount:10,category:.food),Entry(amount:25,category:.shopping)]
+        _ = try l.validated()
+        let s = Summary(ledger:l)
+        XCTAssertEqual(s.largestExpenses.first?.amount,25)
+        XCTAssertTrue(s.canAfford(20))
+        XCTAssertFalse(s.canAfford(100))
+        XCTAssertGreaterThan(s.paydayCountdown(from:Date()),0)
+    }
+}
