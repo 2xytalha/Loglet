@@ -1,0 +1,11 @@
+import XCTest
+@testable import LogletCore
+final class BudgetTests: XCTestCase {
+    var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 0)!; return c }
+    func date(_ y: Int,_ m: Int,_ d: Int) -> Date { cal.date(from: DateComponents(year:y,month:m,day:d))! }
+    func testPaydayClampsAndCrossesYear() { let c = Cycle(containing: date(2026,2,28), day:31, calendar:cal); XCTAssertEqual(c.start,date(2026,2,28)); XCTAssertEqual(c.end,date(2026,3,31)); let j = Cycle(containing:date(2026,1,1),day:15,calendar:cal); XCTAssertEqual(j.start,date(2025,12,15)); XCTAssertEqual(j.end,date(2026,1,15)) }
+    func testBoundaryAndDaily() { var l = Ledger(); l.settings.budget=100; l.settings.cycleDay=15; l.entries=[Entry(amount:30,category:.food,date:date(2026,12,15)),Entry(amount:20,category:.other,date:date(2026,12,14)),Entry(amount:10,category:.other,date:date(2026,12,15),kind:.income)]; let s=Summary(ledger:l,date:date(2027,1,14),calendar:cal); XCTAssertEqual(s.available,80); XCTAssertEqual(s.daily(from:date(2027,1,14),calendar:cal),80); XCTAssertEqual(s.total(.food),30) }
+    func testJSONAndCSV() throws { var l=Ledger(); l.entries=[Entry(amount:12.125,category:.food,note:"a, \"b\"\nç",date:date(2026,1,1))]; XCTAssertEqual(try Transfer.decodeJSON(Transfer.json(l)),l); XCTAssertEqual(try Transfer.decodeCSV(Transfer.csv(l.entries)),l.entries) }
+    func testRejectInvalid() throws { XCTAssertNil(Money.parse("1e5",locale:Locale(identifier:"en"))); XCTAssertEqual(Money.parse("12,50",locale:Locale(identifier:"tr")),12.5); XCTAssertThrowsError(try Transfer.decodeCSV(Data("id,date,amount,category,note,kind\n\"bad".utf8))); var l=Ledger(); l.settings.cycleDay=32; XCTAssertThrowsError(try l.validated()) }
+    func testOverspend() { var l=Ledger(); l.settings.budget=10; l.entries=[Entry(amount:20,category:.food,date:date(2026,12,12))]; let s=Summary(ledger:l,date:date(2026,12,12),calendar:cal); XCTAssertEqual(s.available,-10); XCTAssertEqual(s.daily(from:date(2026,12,12),calendar:cal),0) }
+}
