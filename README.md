@@ -119,3 +119,7 @@ Use [GitHub Issues](https://github.com/2xytalha/Loglet/issues) with your app/iOS
 ---
 
 <div align="center">No ads. No subscriptions. Just code.</div>
+
+### Motion
+
+Native spring motion inspired by D3 Motion Pro, using SwiftUI only. System Reduce Motion is respected; no JavaScript runtime or motion dependency is included.

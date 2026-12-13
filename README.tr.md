@@ -119,3 +119,7 @@ Hataları ve önerileri [GitHub Issues](https://github.com/2xytalha/Loglet/issue
 ---
 
 <div align="center">No ads. No subscriptions. Just code.</div>
+
+### Animasyon
+
+D3 Motion Pro'dan esinlenen animasyonlar yalnızca native SwiftUI ile uygulanır. Sistem Hareketi Azalt ayarı desteklenir; JavaScript çalışma zamanı veya animasyon bağımlılığı yoktur.

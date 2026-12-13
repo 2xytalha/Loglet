@@ -114,7 +114,7 @@ struct NoSpendCard: View {
         VStack(alignment:.leading,spacing:8) {
             Label(store.l("No-spend goal","Harcamama hedefi"),systemImage:"leaf").font(.headline)
             LabeledContent(store.l("Days without expenses","Harcamasız günler"),value:"\(days) / \(goal)")
-            ProgressView(value:min(1,Double(days)/Double(max(1,goal)))).tint(store.accent)
+            MotionProgress(value:min(1,Double(days)/Double(max(1,goal))),tint:store.accent).accessibilityLabel(store.l("No-spend days","Harcamasız günler"))
             Stepper(store.l("Goal days","Hedef gün") + ": \(goal)",value:$goal,in:1...31).font(.caption)
         }.padding(16).background(.background,in:RoundedRectangle(cornerRadius:20))
     }
@@ -379,6 +379,7 @@ struct MenuTile: View {
 }
 struct ColorPalettePicker: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let keys: [String]
     @Binding var selection: String
@@ -395,12 +396,12 @@ struct ColorPalettePicker: View {
                     } label: {
                         VStack(spacing:7) {
                             Circle().fill(isTheme ? AnyShapeStyle(LinearGradient(colors:[themeColors(key).start,themeColors(key).end],startPoint:.topLeading,endPoint:.bottomTrailing)) : AnyShapeStyle(swatch)).frame(width:28,height:28)
-                                .overlay { if selected { Image(systemName:"checkmark").font(.system(size:12,weight:.bold)).foregroundStyle(.white).shadow(color:.black.opacity(0.5),radius:1) } }
+                                .overlay { Image(systemName:"checkmark").font(.system(size:12,weight:.bold)).foregroundStyle(.white).shadow(color:.black.opacity(0.5),radius:1).scaleEffect(reduceMotion || selected ? 1 : 0.65).opacity(selected ? 1 : 0).animation(reduceMotion ? nil : LogletMotion.pop,value:selected) }
                             Text(store.colorName(key)).font(.caption).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center)
                         }.frame(maxWidth:.infinity,minHeight:65)
                             .background(Color(uiColor:.tertiarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:12))
                             .overlay { RoundedRectangle(cornerRadius:12).strokeBorder(selected ? swatch : Color.secondary.opacity(0.12),lineWidth:selected ? 2 : 1) }
-                    }.buttonStyle(.plain).accessibilityLabel(store.colorName(key)).accessibilityAddTraits(selected ? .isSelected : [])
+                    }.buttonStyle(MotionPressStyle()).accessibilityLabel(store.colorName(key)).accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }.padding(.vertical,6)
@@ -434,27 +435,28 @@ struct BudgetHero: View {
                 Spacer()
                 Text(store.date(summary.cycle.start) + " – " + store.date(Calendar.current.date(byAdding:.day,value:-1,to:summary.cycle.end) ?? summary.cycle.end)).font(.caption)
             }.foregroundStyle(.white.opacity(0.86))
-            Text(hidden ? "••••" : store.money(summary.available)).font(.system(size:44,weight:.bold,design:.rounded)).monospacedDigit().minimumScaleFactor(0.4).lineLimit(1).contentTransition(.numericText()).foregroundStyle(.white).accessibilityLabel(store.t("remaining") + ": " + (hidden ? store.t("hidden") : store.money(summary.available)))
+            Text(hidden ? "••••" : store.money(summary.available)).font(.system(size:44,weight:.bold,design:.rounded)).monospacedDigit().minimumScaleFactor(0.4).lineLimit(1).contentTransition(hidden || reduceMotion ? .identity : .numericText()).animation(hidden || reduceMotion ? nil : LogletMotion.settle,value:summary.available).foregroundStyle(.white).accessibilityLabel(store.t("remaining") + ": " + (hidden ? store.t("hidden") : store.money(summary.available)))
             if !hidden {
-                ProgressView(value:ratio).tint(.white).accessibilityLabel(store.t("spent"))
+                MotionProgress(value:ratio,tint:.white,track:.white.opacity(0.22)).accessibilityLabel(store.t("spent"))
                 HStack {
                     Text(store.t("budget")).font(.caption)
                     Spacer()
-                    Text(store.money(summary.budget)).font(.subheadline.weight(.semibold)).contentTransition(.numericText())
+                    Text(store.money(summary.budget)).font(.subheadline.weight(.semibold).monospacedDigit()).contentTransition(reduceMotion ? .identity : .numericText()).animation(reduceMotion ? nil : LogletMotion.settle,value:summary.budget)
                 }.foregroundStyle(.white.opacity(0.9))
             }
             HStack(spacing:8) {
                 Image(systemName:"calendar.badge.clock")
                 Text(store.l("Next budget day","Maaş / bütçe günü")).font(.caption.weight(.medium))
                 Spacer()
-                Text(summary.paydayCountdown(from:date).formatted(.number.locale(store.locale)) + " " + store.l("Days","Gün")).font(.subheadline.bold()).contentTransition(.numericText())
+                Text(summary.paydayCountdown(from:date).formatted(.number.locale(store.locale)) + " " + store.l("Days","Gün")).font(.subheadline.bold().monospacedDigit()).contentTransition(reduceMotion ? .identity : .numericText()).animation(reduceMotion ? nil : LogletMotion.settle,value:summary.paydayCountdown(from:date))
             }.padding(12).foregroundStyle(.white).background(.white.opacity(0.13),in:RoundedRectangle(cornerRadius:13))
         }.padding(20).background {
             RoundedRectangle(cornerRadius:25).fill(LinearGradient(colors:[theme.start,theme.end],startPoint:.topLeading,endPoint:.bottomTrailing))
-        }.animation(reduceMotion ? nil : .easeInOut(duration:0.35),value:summary.available)
+        }
     }
 }
 struct DashboardMetric: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let value: String
     let icon: String
@@ -463,7 +465,7 @@ struct DashboardMetric: View {
         VStack(alignment:.leading,spacing:10) {
             Image(systemName:icon).font(.system(size:16,weight:.semibold)).foregroundStyle(color).frame(width:35,height:35).background(color.opacity(0.13),in:RoundedRectangle(cornerRadius:11))
             Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            Text(value).font(.title3.bold().monospacedDigit()).minimumScaleFactor(0.45).lineLimit(1).contentTransition(.numericText())
+            Text(value).font(.title3.bold().monospacedDigit()).minimumScaleFactor(0.45).lineLimit(1).contentTransition(reduceMotion || value == "••••" ? .identity : .numericText()).animation(reduceMotion || value == "••••" ? nil : LogletMotion.settle,value:value)
         }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(.background,in:RoundedRectangle(cornerRadius:18)).accessibilityElement(children:.combine)
     }
 }
@@ -495,7 +497,7 @@ struct QuickPanel: View {
                         Text(e.note.isEmpty ? store.categoryName(e):e.note).font(.caption.weight(.medium)).lineLimit(1)
                         Text(store.money(e.amount)).font(.caption.bold()).lineLimit(1)
                     }.frame(width:108,alignment:.leading).padding(10).background(store.accent.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
-                }.buttonStyle(.plain)
+                }.buttonStyle(MotionPressStyle())
             } }
         }
     }
@@ -532,10 +534,11 @@ struct SpendingBars: View {
             }.chartXSelection(value:$selection)
             .chartXAxis { AxisMarks(values:.stride(by:.day,count:days>10 ? 7:1)) { AxisGridLine(); AxisValueLabel(format:.dateTime.day()) } }
             .frame(height:days>10 ? 185:125)
-            .animation(reduceMotion ? nil : .easeInOut(duration:0.25),value:data.map(\.amount))
+            .animation(reduceMotion ? nil : LogletMotion.soft,value:data.map(\.amount))
+            .modifier(MotionArrival(delay:0.045))
             if let selected {
                 VStack(alignment:.leading,spacing:7) {
-                    LabeledContent(store.date(selected.date),value:store.money(selected.amount)).font(.subheadline.weight(.semibold))
+                    LabeledContent(store.date(selected.date),value:store.money(selected.amount)).font(.subheadline.weight(.semibold)).monospacedDigit().contentTransition(reduceMotion ? .identity : .numericText()).animation(reduceMotion ? nil : LogletMotion.fade,value:selected.amount)
                     ForEach(entries.filter {$0.kind == .expense && Calendar.current.isDate($0.date,inSameDayAs:selected.date)}.sorted {$0.amount>$1.amount}) { e in
                         HStack { Text(e.note.isEmpty ? store.categoryName(e):e.note).lineLimit(1); Spacer(); Text(store.money(e.amount)).monospacedDigit() }.font(.caption)
                     }
@@ -570,6 +573,7 @@ struct SavingsTips: View {
 }
 struct WishlistView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var name = ""
     @State private var price = ""
     @State private var editing: UUID?
@@ -585,15 +589,15 @@ struct WishlistView: View {
             Section {
                 LabeledContent(store.t("remaining"),value:store.money(s.available))
                 LabeledContent(store.l("Remaining after wishlist","İstek listesi sonrası kalan"),value:store.money(s.available-total)).foregroundStyle(s.available >= total ? Color.primary : Color.red)
-                if total > 0 { ProgressView(value:min(1,max(0,NSDecimalNumber(decimal:max(0,s.available)/total).doubleValue))).tint(store.accent) }
+                if total > 0 { MotionProgress(value:min(1,max(0,NSDecimalNumber(decimal:max(0,s.available)/total).doubleValue)),tint:store.accent).accessibilityLabel(store.t("remaining")) }
             }
             Section(store.l("Shopping wishlist","Alışveriş istek listesi")) {
                 if items.isEmpty { DetailEmpty(symbol:"cart",title:store.t("empty"),color:.orange) }
                 ForEach(items) { item in
                     HStack(alignment:.center,spacing:12) {
-                        Button { store.changeExtras { ex in if let i = ex.wishlist?.firstIndex(where:{$0.id == item.id}) { ex.wishlist?[i].purchased.toggle() } }; store.selectionFeedback() } label: {Image(systemName:item.purchased ? "checkmark.circle.fill":"circle").font(.title2).foregroundStyle(store.accent)}.buttonStyle(.borderless)
+                        Button { store.changeExtras { ex in if let i = ex.wishlist?.firstIndex(where:{$0.id == item.id}) { ex.wishlist?[i].purchased.toggle() } }; store.selectionFeedback() } label: {Image(systemName:item.purchased ? "checkmark.circle.fill":"circle").font(.title2).foregroundStyle(store.accent).contentTransition(reduceMotion ? .identity : .symbolEffect(.replace)).animation(reduceMotion ? nil : LogletMotion.pop,value:item.purchased)}.buttonStyle(.borderless)
                         VStack(alignment:.leading,spacing:5) {
-                            Text(item.name).font(.headline).strikethrough(item.purchased)
+                            Text(item.name).font(.headline).strikethrough(item.purchased).animation(reduceMotion ? nil : LogletMotion.fade,value:item.purchased)
                             Text(store.money(item.price)).font(.subheadline)
                             if !item.purchased { Text(s.canAfford(item.price) ? store.l("Within budget","Bütçeye uygun"):store.l("Over budget","Bütçeyi aşıyor")).font(.caption).foregroundStyle(s.canAfford(item.price) ? Color.green:Color.orange) }
                         }
@@ -637,7 +641,7 @@ struct SubscriptionSimulator: View {
             Section {
                 LabeledContent(store.l("Monthly equivalent","Aylık karşılığı"),value:store.money(saving/12))
                 LabeledContent(store.l("Annual cost after cancellation","İptal sonrası yıllık maliyet"),value:store.money(annual-saving))
-                if annual > 0 { ProgressView(value:min(1,max(0,NSDecimalNumber(decimal:saving/annual).doubleValue))).tint(store.accent) }
+                if annual > 0 { MotionProgress(value:min(1,max(0,NSDecimalNumber(decimal:saving/annual).doubleValue)),tint:store.accent).accessibilityLabel(store.l("Annual savings","Yıllık tasarruf")) }
             }
             Section(store.l("Select subscriptions to simulate","Simüle edilecek abonelikleri seç")) {
                 if plans.isEmpty { Text(store.t("empty")).foregroundStyle(.secondary) }
@@ -734,6 +738,7 @@ struct VersionHistory: View {
     @EnvironmentObject var store: Store
     var body: some View {
         List {
+            Section("1.6.0") { MenuTile(title:store.l("Motion update","Animasyon güncellemesi"),symbol:"sparkles",color:store.accent); Text(store.l("Native spring animations and smoother visual feedback.","Native yay animasyonları ve daha akıcı görsel geri bildirim.")) }
             Section("1.5.2") { MenuTile(title:store.t("import"),symbol:"doc.badge.plus",color:.blue); Text(store.l("Backup import and restore improvements.","Yedek içe aktarma ve geri yükleme iyileştirmeleri.")) }
             Section("1.5.1") { MenuTile(title:store.t("restore"),symbol:"externaldrive.badge.checkmark",color:.blue); Text(store.l("Backup import and restore improvements.","Yedek içe aktarma ve geri yükleme iyileştirmeleri.")) }
             Section("1.5.0") { MenuTile(title:store.l("Color palettes and unified menus","Renk paletleri ve tutarlı menüler"),symbol:"paintpalette",color:.purple) }
@@ -753,6 +758,7 @@ struct VersionHistory: View {
 }
 
 struct DetailHero: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let value: String
     let symbol: String
@@ -765,10 +771,11 @@ struct DetailHero: View {
                 Spacer()
                 Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing)
             }
-            Text(value).font(.system(size:34,weight:.bold,design:.rounded)).monospacedDigit().minimumScaleFactor(0.4).lineLimit(1)
+            Text(value).font(.system(size:34,weight:.bold,design:.rounded)).monospacedDigit().minimumScaleFactor(0.4).lineLimit(1).contentTransition(reduceMotion ? .identity : .numericText()).animation(reduceMotion ? nil : LogletMotion.settle,value:value)
             if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.white.opacity(0.86)) }
         }.foregroundStyle(.white).padding(19).frame(maxWidth:.infinity,alignment:.leading)
             .background(LinearGradient(colors:[color.opacity(0.82),color.opacity(0.43)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:23)).background(Color.black,in:RoundedRectangle(cornerRadius:23))
+            .modifier(MotionArrival())
     }
 }
 struct DetailRow: View {
@@ -798,5 +805,98 @@ struct DetailEmpty: View {
             MenuIcon(symbol:symbol,color:color)
             Text(title).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.frame(maxWidth:.infinity).padding(.vertical,20)
+    }
+}
+
+
+// MARK: - Native motion system
+// D3 Motion-inspired physical presets. No JS runtime, display link, or external dependency.
+enum LogletMotion {
+    static let settle = Animation.interpolatingSpring(mass:1,stiffness:280,damping:22,initialVelocity:0)
+    static let soft = Animation.interpolatingSpring(mass:1,stiffness:260,damping:24,initialVelocity:0)
+    static let pop = Animation.interpolatingSpring(mass:1,stiffness:520,damping:16,initialVelocity:0)
+    static let fade = Animation.easeOut(duration:0.18)
+}
+struct MotionPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.97 : 1))
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(reduceMotion ? nil : LogletMotion.settle,value:configuration.isPressed)
+    }
+}
+struct MotionArrival: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+    var delay: Double = 0
+    func body(content: Content) -> some View {
+        content
+            .opacity(reduceMotion || appeared ? 1 : 0)
+            .offset(y:reduceMotion || appeared ? 0 : 6)
+            .onAppear {
+                guard !appeared else { return }
+                withAnimation(reduceMotion ? nil : LogletMotion.soft.delay(delay)) { appeared = true }
+            }
+            .onChange(of:reduceMotion) { _, reduced in
+                if reduced { appeared = true }
+            }
+    }
+}
+struct MotionProgress: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+    let value: Double
+    let tint: Color
+    var track: Color = Color.secondary.opacity(0.15)
+    var height: CGFloat = 7
+    private var fraction: Double { value.isFinite ? min(1,max(0,value)) : 0 }
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment:.leading) {
+                Capsule().fill(track)
+                Capsule().fill(tint)
+                    .frame(width:proxy.size.width * CGFloat(fraction))
+                    .animation(reduceMotion ? nil : LogletMotion.settle,value:fraction)
+            }.clipShape(Capsule())
+        }
+        .frame(height:height)
+        .accessibilityRepresentation {
+            ProgressView(value:fraction).accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale)))
+        }
+    }
+}
+struct MotionPagination: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let step: Int
+    let count: Int
+    let accent: Color
+    var body: some View {
+        HStack(spacing:6) {
+            ForEach(0..<count,id:\.self) { index in
+                Capsule().fill(index == step ? accent : Color.secondary.opacity(0.22))
+                    .frame(width:index == step ? 26 : 8,height:8)
+            }
+        }.animation(reduceMotion ? nil : LogletMotion.settle,value:step).accessibilityHidden(true)
+    }
+}
+struct MotionSuccessPill: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+    let title: String
+    let accent: Color
+    var body: some View {
+        HStack(spacing:10) {
+            Image(systemName:"checkmark.circle.fill")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(accent)
+                .scaleEffect(reduceMotion || appeared ? 1 : 0.72)
+                .animation(reduceMotion ? nil : LogletMotion.pop,value:appeared)
+            Text(title).font(.subheadline.weight(.semibold))
+        }.padding(.horizontal,16).padding(.vertical,11)
+            .background(.regularMaterial,in:Capsule())
+            .overlay { Capsule().strokeBorder(accent.opacity(0.25),lineWidth:1) }
+            .onAppear { appeared = true }
+            .accessibilityElement(children:.combine)
     }
 }

@@ -16,6 +16,7 @@ struct EntryDraft: Identifiable {
 struct EntryEditor: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var amount = ""
     @State private var note = ""
     @State private var location = ""
@@ -43,11 +44,12 @@ struct EntryEditor: View {
     @State private var actionError = false
     @FocusState private var focus: Bool
     let draft: EntryDraft
+    var onSaved: () -> Void = {}
     var value: Decimal? { Money.parse(amount, locale: store.locale) }
     var body: some View { NavigationStack { ScrollView { VStack(alignment: .leading, spacing: 18) {
         Picker(store.t("type"), selection: $kind) { Text(store.t("expense")).tag(EntryKind.expense); Text(store.t("income")).tag(EntryKind.income) }.pickerStyle(.segmented)
         VStack(spacing: 6) { Text(store.ledger.settings.currency).font(.caption.weight(.semibold)).foregroundStyle(.secondary); TextField("0", text: $amount).keyboardType(.decimalPad).font(.system(size: 54, weight: .bold, design: .rounded)).multilineTextAlignment(.center).minimumScaleFactor(0.5).focused($focus).accessibilityLabel(store.t("amount")) }.padding(.vertical, 12)
-        if kind == .expense { Text(store.t("categories")).font(.headline); LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) { ForEach(Category.allCases) { c in Button { category = c; customID = nil; store.selectionFeedback() } label: { VStack(spacing: 6) { Image(systemName: c.symbol).font(.title3); Text(store.t(c.rawValue)).font(.caption.weight(.medium)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7) }.frame(maxWidth: .infinity, minHeight: 64).foregroundStyle(category == c && customID == nil ? store.accent : .primary).background(category == c && customID == nil ? store.accent.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13)).overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(category == c && customID == nil ? store.accent : .clear, lineWidth: 1.5) } }.buttonStyle(.plain).accessibilityAddTraits(category == c && customID == nil ? .isSelected : []) } } }
+        if kind == .expense { Text(store.t("categories")).font(.headline); LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) { ForEach(Category.allCases) { c in Button { category = c; customID = nil; store.selectionFeedback() } label: { VStack(spacing: 6) { Image(systemName: c.symbol).font(.title3); Text(store.t(c.rawValue)).font(.caption.weight(.medium)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7) }.frame(maxWidth: .infinity, minHeight: 64).foregroundStyle(category == c && customID == nil ? store.accent : .primary).background(category == c && customID == nil ? store.accent.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13)).overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(category == c && customID == nil ? store.accent : .clear, lineWidth: 1.5) } }.buttonStyle(MotionPressStyle()).animation(reduceMotion ? nil : LogletMotion.settle,value:category == c && customID == nil).accessibilityAddTraits(category == c && customID == nil ? .isSelected : []) } } }
         if kind == .expense && !(store.ledger.options.customCategories ?? []).isEmpty {
             Picker(store.l("Custom category","Özel kategori"), selection:$customID) {
                 Text(store.l("None","Yok")).tag(UUID?.none)
@@ -89,7 +91,7 @@ struct EntryEditor: View {
                 if refund { TextField(store.l("Refund amount","İade tutarı"),text:$refundAmount).keyboardType(.decimalPad); Button(store.l("Save refund","İadeyi kaydet")) { saveRefund(entry) } }
             }
         }
-        Button { save() } label: { Label(store.t("save"), systemImage: "checkmark").frame(maxWidth: .infinity).padding(7) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!validEntry)
+        Button { save() } label: { Label(store.t("save"), systemImage: "checkmark").frame(maxWidth: .infinity).padding(7) }.modifier(NativeActionStyle()).controlSize(.large).disabled(!validEntry)
         if let entry = draft.entry, !draft.isCopy { Button(role: .destructive) { store.remove(entry); if store.deleted?.id == entry.id { dismiss() } } label: { Text(store.t("delete")).frame(maxWidth: .infinity) }.padding(.top, 6) }
     }.padding(20) }.scrollDismissesKeyboard(.interactively).navigationTitle(store.t(draft.entry == nil || draft.isCopy ? "newEntry" : "editEntry")).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button(store.t("cancel")) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button(store.t("save")) { save() }.disabled(!validEntry).fontWeight(.semibold) }; ToolbarItemGroup(placement: .keyboard) { Spacer(); Button(store.t("done")) { focus = false } } }.sheet(isPresented: $calculator) { CalculatorPanel(amount: $amount) }
         .sheet(isPresented:$favoritePicker) { FavoritesView { item in load(item); copied = item; date = Date(); favoritePicker = false } }
@@ -113,7 +115,7 @@ struct EntryEditor: View {
         guard let amount = Money.parse(refundAmount,locale:store.locale), Money.valid(amount), amount <= store.ledger.refundable(original.id) else { actionError = true; return }
         var r = Entry(amount:amount,category:original.category,note:store.l("Refund","İade") + " · " + String(original.note.prefix(450)),kind:.income,walletID:original.walletID)
         r.refundOf = original.id; r.customCategoryID = original.customCategoryID; r.location = original.location
-        if store.upsert(r) { dismiss() }
+        if store.upsert(r) { store.successFeedback(); onSaved(); dismiss() }
     }
     func scan(_ data: Data) {
         guard let img = UIImage(data:data)?.cgImage else { actionError = true; return }
@@ -143,8 +145,8 @@ struct EntryEditor: View {
         if split && kind == .expense && old == nil, let part = Money.parse(splitAmount,locale:store.locale) {
             var next = store.ledger; entry.amount = value-part
             var second = Entry(amount:part,category:splitCategory,note:entry.note,date:date,kind:kind,walletID:wallet); second.tags = entry.tags; second.location = entry.location
-            next.entries += [entry,second]; if store.save(next) { dismiss() }
-        } else if store.upsert(entry) { store.successFeedback(); dismiss() }
+            next.entries += [entry,second]; if store.save(next) { store.successFeedback(); onSaved(); dismiss() }
+        } else if store.upsert(entry) { store.successFeedback(); onSaved(); dismiss() }
     }
 }
 struct ExportDocument: FileDocument {

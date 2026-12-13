@@ -106,6 +106,9 @@ struct RootView: View {
     @EnvironmentObject var store: Store
     @State private var editor: EntryDraft?
     @State private var hidden = false
+    @State private var savedInEditor = false
+    @State private var feedbackID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     var body: some View {
         Group { if store.ledger.settings.onboarded {
@@ -116,8 +119,31 @@ struct RootView: View {
                 NavigationStack { FinanceHub() }.tabItem { Label(store.l("Plan", "Plan"), systemImage: "wallet.bifold") }
                 NavigationStack { SettingsView() }.tabItem { Label(store.t("settings"), systemImage: "gearshape") }
             }.safeAreaInset(edge: .bottom) { if store.deleted != nil { HStack { Text(store.t("deleted")); Spacer(); Button(store.t("undo")) { store.undo() }.fontWeight(.semibold); Button { store.deleted = nil } label: { Image(systemName: "xmark").padding(6) }.accessibilityLabel(store.t("close")) }.font(.subheadline).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal) } }
-            .sheet(item: $editor) { EntryEditor(draft: $0).environment(\.locale,store.locale).environment(\.layoutDirection,store.direction) }
+            .overlay(alignment:.top) {
+                if feedbackID != nil {
+                    MotionSuccessPill(title:store.l("Transaction saved","İşlem kaydedildi"),accent:store.accent)
+                        .padding(.top,6)
+                        .transition(reduceMotion ? .identity : .opacity.combined(with:.offset(y:-8)))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .task(id:feedbackID) {
+                guard let current = feedbackID else { return }
+                do { try await Task.sleep(for:.seconds(1.65)) } catch { return }
+                if feedbackID == current { withAnimation(reduceMotion ? nil : LogletMotion.soft) { feedbackID = nil } }
+            }
+            .sheet(item:$editor,onDismiss:editorDidDismiss) { draft in
+                EntryEditor(draft:draft,onSaved:{ savedInEditor = true })
+                    .environment(\.locale,store.locale).environment(\.layoutDirection,store.direction)
+            }
         } else { Onboarding() } }.onAppear { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() }.onChange(of: phase) { _, value in if value == .active { store.refreshPlans(); store.purgeTrash(); store.refreshWeeklyNotification() } }
+    }
+    private func editorDidDismiss() {
+        guard savedInEditor else { return }
+        savedInEditor = false
+        withAnimation(reduceMotion ? nil : LogletMotion.soft) { feedbackID = UUID() }
+        if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification:.announcement,argument:store.l("Transaction saved","İşlem kaydedildi")) }
     }
 }
 struct Onboarding: View {
@@ -137,7 +163,7 @@ struct Onboarding: View {
                     Spacer()
                     Text("\(step+1) / 2").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                ProgressView(value:Double(step+1),total:2).tint(store.accent)
+                MotionPagination(step:step,count:2,accent:store.accent).frame(maxWidth:.infinity,alignment:.leading)
                 if step == 0 {
                     VStack(alignment:.leading,spacing:16) {
                         Image(systemName:"wallet.bifold.fill").font(.system(size:44,weight:.medium)).foregroundStyle(.white)
@@ -172,17 +198,16 @@ struct Onboarding: View {
                     }
                 }
             }.padding(24).padding(.top,12).frame(maxWidth:560).frame(maxWidth:.infinity)
-            .opacity(appeared ? 1 : 0).offset(y:appeared ? 0 : 10)
+            .opacity(reduceMotion || appeared ? 1 : 0).offset(y:reduceMotion || appeared ? 0 : 10)
         }.background(Color(uiColor:.systemGroupedBackground)).scrollDismissesKeyboard(.interactively)
-        .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration:0.35)) { appeared = true } }
+        .onAppear { withAnimation(reduceMotion ? nil : LogletMotion.soft) { appeared = true } }
         .sheet(isPresented:$restoring) { NavigationStack { BackupImportView().toolbar { ToolbarItem(placement:.cancellationAction) { Button(store.t("close")) { restoring = false } } } } }
     }
-    func advance(_ target:Int) { withAnimation(reduceMotion ? nil : .easeInOut(duration:0.25)) { step = target }; store.selectionFeedback() }
+    func advance(_ target:Int) { withAnimation(reduceMotion ? nil : LogletMotion.soft) { step = target }; store.selectionFeedback() }
 }
 
 struct Dashboard: View {
     @EnvironmentObject var store: Store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var hidden: Bool
     let add: () -> Void
     let edit: (Entry) -> Void
@@ -192,11 +217,11 @@ struct Dashboard: View {
             let s = Summary(ledger:store.ledger,date:tick.date)
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
-                    BudgetHero(summary:s,date:tick.date,hidden:hidden)
+                    BudgetHero(summary:s,date:tick.date,hidden:hidden).modifier(MotionArrival())
                     HStack(spacing:12) {
                         DashboardMetric(title:store.t("spent"),value:hidden ? "••••" : store.money(s.spent),icon:"arrow.up.right",color:.orange)
                         DashboardMetric(title:store.t("daily"),value:hidden ? "••••" : store.money(s.daily(from:tick.date)),icon:"calendar.day.timeline.left",color:store.accent)
-                    }
+                    }.modifier(MotionArrival(delay:0.035))
                     Button(action:add) { Label(store.t("addExpense"),systemImage:"plus.circle.fill").font(.headline).frame(maxWidth:.infinity).padding(8) }.modifier(NativeActionStyle()).controlSize(.large)
                     if !hidden {
                         QuickPanel(quick:quick)
@@ -216,7 +241,7 @@ struct Dashboard: View {
                         } }.padding(.horizontal,14).background(.background,in:RoundedRectangle(cornerRadius:20)) }
                     }
                     if store.ledger.options.showPrivacy { Label(store.t("privateNote"),systemImage:"lock.shield").font(.footnote).foregroundStyle(.secondary) }
-                }.padding(16).animation(reduceMotion ? nil : .easeInOut(duration:0.3),value:s.available)
+                }.padding(16)
             }.background(Color(uiColor:.systemGroupedBackground))
         }.navigationTitle("Loglet").toolbar { ToolbarItem(placement:.topBarTrailing) { Button { hidden.toggle() } label: { Image(systemName:hidden ? "eye.slash" : "eye") }.accessibilityLabel(store.t(hidden ? "show":"hide")) } }
     }
@@ -238,14 +263,15 @@ struct History: View {
 }
 struct Reports: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let hidden: Bool
     @State private var date = Date()
     var body: some View { let s = Summary(ledger: store.ledger, date: date); ScrollView { VStack(alignment: .leading, spacing: 20) {
         HStack { Button { date = Calendar.current.date(byAdding: .day, value: -1, to: s.cycle.start) ?? date } label: { Image(systemName: "chevron.backward").frame(width: 44,height:44) }.accessibilityLabel(store.t("previous")); Spacer(); Text(store.date(s.cycle.start) + " – " + store.date(Calendar.current.date(byAdding: .day, value: -1, to: s.cycle.end) ?? s.cycle.end)).font(.headline); Spacer(); Button { date = s.cycle.end } label: { Image(systemName: "chevron.forward").frame(width:44,height:44) }.accessibilityLabel(store.t("next")) }
-        VStack(alignment: .leading, spacing: 12) { Text(store.t("spent")).font(.subheadline).foregroundStyle(.secondary); Text(hidden ? "••••" : store.money(s.spent)).font(.largeTitle.bold().monospacedDigit()); if hidden { Label(store.t("hidden"), systemImage: "eye.slash").frame(maxWidth: .infinity).padding(30) } else if s.spent == 0 { Text(store.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(30) } else { SpendingBars(entries:s.entries,start:s.cycle.start,days:days(s.cycle).count).accessibilityLabel(store.t("dailyChart")) } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
+        VStack(alignment: .leading, spacing: 12) { Text(store.t("spent")).font(.subheadline).foregroundStyle(.secondary); Text(hidden ? "••••" : store.money(s.spent)).font(.largeTitle.bold().monospacedDigit()).contentTransition(hidden || reduceMotion ? .identity : .numericText()).animation(hidden || reduceMotion ? nil : LogletMotion.settle,value:s.spent); if hidden { Label(store.t("hidden"), systemImage: "eye.slash").frame(maxWidth: .infinity).padding(30) } else if s.spent == 0 { Text(store.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(30) } else { SpendingBars(entries:s.entries,start:s.cycle.start,days:days(s.cycle).count).accessibilityLabel(store.t("dailyChart")) } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
         if !hidden { VStack(spacing:12) { NavigationLink { PeriodReport() } label: { MenuTile(title:store.l("Custom date report","Özel tarih raporu"),symbol:"calendar.badge.clock",color:.blue) }; Divider(); NavigationLink { WrappedView() } label: { MenuTile(title:"Loglet Wrapped",symbol:"sparkles",color:.purple) } }.buttonStyle(.plain).padding(14).background(.background,in:RoundedRectangle(cornerRadius:20)); TopExpenses(summary:s); AdvancedReports(summary: s, date: date) }
         if !hidden { CustomCategoryReport(entries:s.entries) }
-        Text(store.t("categories")).font(.title2.bold()); VStack(spacing: 16) { ForEach(Category.allCases) { c in let total = s.total(c); VStack(alignment: .leading, spacing: 8) { HStack { Label(store.t(c.rawValue), systemImage: c.symbol).foregroundStyle(Palette.color(c)); Spacer(); Text(hidden ? "••••" : store.money(total)).monospacedDigit() }.font(.subheadline.weight(.medium)); if !hidden { ProgressView(value: s.spent == 0 ? 0 : min(1, NSDecimalNumber(decimal: total/s.spent).doubleValue)).tint(Palette.color(c)) } } } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
+        Text(store.t("categories")).font(.title2.bold()); VStack(spacing: 16) { ForEach(Category.allCases) { c in let total = s.total(c); VStack(alignment: .leading, spacing: 8) { HStack { Label(store.t(c.rawValue), systemImage: c.symbol).foregroundStyle(Palette.color(c)); Spacer(); Text(hidden ? "••••" : store.money(total)).monospacedDigit() }.font(.subheadline.weight(.medium)); if !hidden { MotionProgress(value:s.spent == 0 ? 0 : min(1,NSDecimalNumber(decimal:total/s.spent).doubleValue),tint:Palette.color(c)).accessibilityLabel(store.t(c.rawValue)) } } } }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
     }.padding(18) }.background(Color(uiColor: .systemGroupedBackground)).navigationTitle(store.t("reports")) }
     func days(_ cycle: Cycle) -> [Date] { var dates: [Date] = []; var d = cycle.start; while d < cycle.end && dates.count < 32 { dates.append(d); guard let next = Calendar.current.date(byAdding: .day, value: 1, to: d) else { break }; d = next }; return dates }
 }

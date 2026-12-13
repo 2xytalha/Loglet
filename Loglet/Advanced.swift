@@ -229,25 +229,25 @@ struct PlanList: View {
                     ForEach(store.ledger.options.wallets) { w in
                         Button { draft = PlanDraft(kind:kind,wallet:w) } label: {
                             DetailRow(title:w.name,value:store.money(store.ledger.balance(w)),symbol:kind.symbol,color:kind.tone,subtitle:store.l("Opening balance","Başlangıç bakiyesi") + " · " + store.money(w.opening))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(MotionPressStyle())
                     }
                 case .goals:
                     ForEach(store.ledger.options.goals) { g in
                         Button { draft = PlanDraft(kind:kind,goal:g) } label: {
                             VStack(spacing:10) {
                                 DetailRow(title:g.name,value:store.money(g.saved),symbol:kind.symbol,color:kind.tone,subtitle:store.money(g.target))
-                                ProgressView(value:ratio(g.saved,g.target)).tint(kind.tone)
+                                MotionProgress(value:ratio(g.saved,g.target),tint:kind.tone).accessibilityLabel(g.name)
                             }.padding(.vertical,4)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(MotionPressStyle())
                     }
                 case .debts:
                     ForEach(store.ledger.options.debts) { d in
                         Button { draft = PlanDraft(kind:kind,debt:d) } label: {
                             VStack(spacing:10) {
                                 DetailRow(title:d.name,value:store.money(d.total-d.paid),symbol:d.receivable ? "arrow.down.left" : "arrow.up.right",color:d.receivable ? .green : .orange,subtitle:d.receivable ? store.l("Receivable","Alacak") : store.l("Payable","Borç"))
-                                ProgressView(value:ratio(d.paid,d.total)).tint(d.receivable ? .green : .orange)
+                                MotionProgress(value:ratio(d.paid,d.total),tint:d.receivable ? .green : .orange).accessibilityLabel(d.name)
                             }.padding(.vertical,4)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(MotionPressStyle())
                     }
                 case .recurring, .installments:
                     ForEach(plans) { p in
@@ -255,10 +255,10 @@ struct PlanList: View {
                             VStack(spacing:10) {
                                 DetailRow(title:p.name,value:store.money(p.amount),symbol:kind == .installments ? "creditcard" : p.category.symbol,color:kind.tone,subtitle:p.remaining == 0 ? store.l("Completed","Tamamlandı") : store.date(p.next))
                                 if let total = p.installmentCount, let left = p.remaining, total > 0 {
-                                    HStack { ProgressView(value:Double(max(0,total-left))/Double(total)).tint(kind.tone); Text("\(total-left)/\(total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                                    HStack { MotionProgress(value:Double(max(0,total-left))/Double(total),tint:kind.tone).accessibilityLabel(p.name); Text("\(total-left)/\(total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                                 }
                             }.padding(.vertical,4)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(MotionPressStyle())
                     }
                 case .limits:
                     ForEach(Category.allCases) { c in
@@ -267,9 +267,9 @@ struct PlanList: View {
                             let limit = store.ledger.options.limits[c.rawValue]
                             VStack(spacing:10) {
                                 DetailRow(title:store.t(c.rawValue),value:store.money(spent),symbol:c.symbol,color:Palette.color(c),subtitle:limit.map {store.money($0)} ?? store.l("No limit","Limit yok"))
-                                if let limit { ProgressView(value:ratio(spent,limit)).tint(spent > limit ? .red : Palette.color(c)) }
+                                if let limit { MotionProgress(value:ratio(spent,limit),tint:spent > limit ? .red : Palette.color(c)).accessibilityLabel(store.t(c.rawValue)) }
                             }.padding(.vertical,4)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(MotionPressStyle())
                     }
                 }
             }
